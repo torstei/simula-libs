@@ -5,3 +5,5 @@ tests/*.shl
 tests/*.log
 tests/*.out
 tests/settools_test
+tests/utilities_test
+tests/*.tmp

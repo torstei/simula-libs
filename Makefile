@@ -6,10 +6,14 @@ BUILD = build
 CIMLIB = $(dir $(shell command -v $(CIM)))../lib
 LDFLAGS = -Wl,-rpath,$(CIMLIB)
 
-MODULES = settools
-TESTS = settools_test
+MODULES = settools utilities
+COBJECTS = util
+TESTS = settools_test utilities_test
 
-all: $(MODULES:%=$(BUILD)/%.atr)
+all: $(MODULES:%=$(BUILD)/%.atr) $(COBJECTS:%=$(BUILD)/%.o)
+
+$(BUILD)/%.o: %.c | $(BUILD)
+	$(CC) -O2 -Wall -c $< -o $@
 
 $(BUILD)/%.atr: %.sim | $(BUILD)
 	cp $< $(BUILD)/
@@ -20,12 +24,13 @@ $(BUILD):
 
 check: all
 	@cd tests && for t in $(TESTS); do \
-	  $(CIM) -L../$(BUILD) --ldflags="$(LDFLAGS)" $$t.sim > $$t.log 2>&1 || { cat $$t.log; exit 1; }; \
-	  ./$$t > $$t.out && diff -u $$t.expected $$t.out && echo "PASS: $$t" || exit 1; \
+	  $(CIM) -L../$(BUILD) --ldflags="$(LDFLAGS) $(COBJECTS:%=../$(BUILD)/%.o)" $$t.sim > $$t.log 2>&1 || { cat $$t.log; exit 1; }; \
+	  if [ -f $$t.input ]; then ./$$t a1 "" a3 < $$t.input > $$t.out; else ./$$t a1 "" a3 > $$t.out; fi \
+	    && diff -u $$t.expected $$t.out && echo "PASS: $$t" || exit 1; \
 	done
 
 clean:
 	rm -rf $(BUILD)
-	cd tests && rm -f $(TESTS) *.c *.o *.shl *.log *.out
+	cd tests && rm -f $(TESTS) *.c *.o *.shl *.log *.out *.tmp
 
 .PHONY: all check clean

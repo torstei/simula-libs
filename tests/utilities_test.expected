@@ -1,0 +1,84 @@
+argvec 1 [a1]
+argvec 2 []
+argvec 3 [a3]
+argvec 4 []
+argvec -1 [t a1  a3]
+nchars 3 [###]
+nchars 0 []
+int [-1234]
+int 0 [0]
+int fix 6 [    42]
+int fix -6 [42    ]
+int fix 2 [**]
+real 2 [3.14]
+real 0 [2]
+real neg [-0.125]
+real fix 8 [     1.5]
+real fix -8 [1.5     ]
+char [x]
+frontstrip [abc  ]
+frontstrip blank []
+fix_place 0 [ab]
+fix_place 5 [   ab]
+fix_place -5 [ab   ]
+fix_place 1 [*]
+ok_int ' 12' true
+ok_int '+5' true
+ok_int '-' false
+ok_int 'abc' false
+ok_int '' false
+ok_int '12abc' true
+ok_int '- 3' false
+ok_real '1.5' true
+ok_real '.5' true
+ok_real '5.' false
+ok_real '5.x' false
+ok_real '1.5.2' true
+ok_real '.5.' false
+ok_real '-7' true
+ok_real '12abc' true
+ok_real '.' false
+ok_real '' false
+insert 1 [abc]
+insert end [abc]
+insert bad [ab]
+remove 2 [ac]
+remove bad [abc]
+textend 2 [bc]
+textend 0 [abc]
+textend 9 []
+textstart 3 [ab]
+textstart 1 []
+textstart 9 [abcd]
+words: [Hello] [world] [times]
+ord: [Blåbærsyltetøy] [på] [brødskiva]
+items: [x1] [=] [12.5] [+] [y] [;] [3.] [x]
+textitems: [a=b] [c,d]
+sepitems: [a] [b] [] [c]
+idents: [ab] [c1d] [e2]
+parts: [ueuei]
+pos after scan: 9
+int?  got 12
+heltall?  fikk -34
+real? Illegal character in number: 'a'. Try once more!
+real?  real 17.000
+char?  char .
+bool?  bool n true
+bool?  bool y false
+text?  text [yes]
+writable true
+readable true
+more_lines true
+getline [first line]
+more_lines true
+int_next true
+ints: 17 -4
+int_next true
+real_next true
+real: 2.5
+getword [word]
+more_lines true
+gettext [a]
+gettext [b]
+more_lines false
+missing readable false

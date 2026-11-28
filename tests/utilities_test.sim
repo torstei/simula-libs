@@ -1,0 +1,143 @@
+begin
+   external class utilities;
+
+   text t, w;
+   integer i;
+   ref(SimpleOutfile) out;
+   ref(SimpleInfile) inp;
+
+   procedure show(what, res); text what, res;
+      outline(what & " [" & res & "]");
+
+   procedure check(what, b); text what; boolean b;
+      outline(what & " " & (if b then "true" else "false"));
+
+   procedure scan(title, first, items); text title, first; text items;
+   begin
+      outtext(title & ":");
+      outtext(" [" & first & "]");
+      outimage;
+   end;
+
+   boolean procedure vowel(c); character c;
+      vowel := c = 'a' or c = 'e' or c = 'i' or c = 'o' or c = 'u';
+
+   ! command line, run as: utilities_test a1 "" a3;
+   show("argvec 1", argvec(1));
+   show("argvec 2", argvec(2));
+   show("argvec 3", argvec(3));
+   show("argvec 4", argvec(4));
+   show("argvec -1", argvec(-1).sub(argvec(-1).length - 7, 8));
+
+   show("nchars 3", nchars_as_text(3, '#'));
+   show("nchars 0", nchars_as_text(0, '#'));
+   show("int", int_as_text(-1234));
+   show("int 0", int_as_text(0));
+   show("int fix 6", int_as_text_fix(42, 6));
+   show("int fix -6", int_as_text_fix(42, -6));
+   show("int fix 2", int_as_text_fix(12345, 2));
+   show("real 2", real_as_text(3.14159, 2));
+   show("real 0", real_as_text(2.5, 0));
+   show("real neg", real_as_text(-0.125, 3));
+   show("real fix 8", real_as_text_fix(1.5, 1, 8));
+   show("real fix -8", real_as_text_fix(1.5, 1, -8));
+   show("char", char_as_text('x'));
+   show("frontstrip", frontstrip("   abc  "));
+   show("frontstrip blank", frontstrip("    "));
+   show("fix_place 0", fix_place("ab", 0));
+   show("fix_place 5", fix_place("ab", 5));
+   show("fix_place -5", fix_place("ab", -5));
+   show("fix_place 1", fix_place("abc", 1));
+
+   check("ok_int ' 12'", ok_int(" 12"));
+   check("ok_int '+5'", ok_int("+5"));
+   check("ok_int '-'", ok_int("-"));
+   check("ok_int 'abc'", ok_int("abc"));
+   check("ok_int ''", ok_int(notext));
+   check("ok_int '12abc'", ok_int("12abc"));
+   check("ok_int '- 3'", ok_int("- 3"));
+   check("ok_real '1.5'", ok_real("1.5"));
+   check("ok_real '.5'", ok_real(".5"));
+   check("ok_real '5.'", ok_real("5."));
+   check("ok_real '5.x'", ok_real("5.x"));
+   check("ok_real '1.5.2'", ok_real("1.5.2"));
+   check("ok_real '.5.'", ok_real(".5."));
+   check("ok_real '-7'", ok_real("-7"));
+   check("ok_real '12abc'", ok_real("12abc"));
+   check("ok_real '.'", ok_real("."));
+   check("ok_real ''", ok_real(notext));
+
+   show("insert 1", insertchar("bc", 1, 'a'));
+   show("insert end", insertchar("ab", 3, 'c'));
+   show("insert bad", insertchar("ab", 5, 'c'));
+   show("remove 2", removechar("abc", 2));
+   show("remove bad", removechar("abc", 4));
+   show("textend 2", textend("abc", 2));
+   show("textend 0", textend("abc", 0));
+   show("textend 9", textend("abc", 9));
+   show("textstart 3", textstart("abcd", 3));
+   show("textstart 1", textstart("abcd", 1));
+   show("textstart 9", textstart("abcd", 9));
+
+   t :- copy("  Hello, world! 42 times ");
+   outtext("words:"); w :- FirstWordIn(t);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NextWordIn(t); end;
+   outimage;
+   t :- copy("Blåbærsyltetøy på brødskiva");
+   outtext("ord:"); w :- ForsteOrdI(t);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NesteOrdI(t); end;
+   outimage;
+   t :- copy("x1 = 12.5+y; 3.x");
+   outtext("items:"); w :- FirstItemIn(t);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NextItemIn(t); end;
+   outimage;
+   t :- copy(" a=b  c,d ");
+   outtext("textitems:"); w :- FirstTextItemIn(t);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NextTextItemIn(t); end;
+   outimage;
+   t :- copy("a*b**c*");
+   outtext("sepitems:"); w :- FirstSepItemIn(t, '*');
+   while t.more or w =/= notext do begin outtext(" [" & w & "]"); w :- NextSepItemIn(t, '*'); end;
+   outimage;
+   t :- copy("9ab c1d e2");
+   outtext("idents:"); w :- FirstIdentIn(t);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NextIdentIn(t); end;
+   outimage;
+   t :- copy("queueing");
+   outtext("parts:"); w :- NextPartIn(t, vowel);
+   while w =/= notext do begin outtext(" [" & w & "]"); w :- NextPartIn(t, vowel); end;
+   outimage;
+   outtext("pos after scan: "); outint(t.pos, 0); outimage;
+
+   i := ask_for_int("int? "); outline(" got " & int_as_text(i));
+   i := be_om_int("heltall? "); outline(" fikk " & int_as_text(i));
+   outline(" real " & real_as_text(ask_for_real("real? "), 3));
+   outline(" char " & char_as_text(ask_for_char("char? ")));
+   check(" bool n", ask_for_bool("bool? "));
+   check(" bool y", ask_for_bool("bool? "));
+   outline(" text [" & ask_for_text("text? ") & "]");
+
+   out :- new SimpleOutfile("utilities_test.tmp");
+   check("writable", out.writable);
+   out.putline("first line");
+   out.putline("  17 -4 2.5 word");
+   out.putline("a;b;c");
+   out.close;
+   inp :- new SimpleInfile("utilities_test.tmp");
+   check("readable", inp.readable);
+   check("more_lines", inp.more_lines);
+   show("getline", inp.getline);
+   check("more_lines", inp.more_lines);
+   check("int_next", inp.int_next);
+   outtext("ints: "); outint(inp.getint, 0); outtext(" "); outint(inp.getint, 0); outimage;
+   check("int_next", inp.int_next);
+   check("real_next", inp.real_next);
+   outline("real: " & real_as_text(inp.getreal, 1));
+   show("getword", inp.getword);
+   check("more_lines", inp.more_lines);
+   show("gettext", inp.gettext(';'));
+   show("gettext", inp.gettext(';'));
+   check("more_lines", inp.more_lines);
+   inp.close;
+   check("missing readable", new SimpleInfile("no/such/file").readable);
+end

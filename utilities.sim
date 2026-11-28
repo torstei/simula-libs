@@ -1,0 +1,546 @@
+% utilities.sim -- text, number, scanning and prompting helpers, with the
+% interface of the Utilities module.
+%
+% Copyright (C) 2026 Torstein Tauno Svendsen
+%
+% This program is free software; you can redistribute it and/or modify
+% it under the terms of the GNU General Public License as published by
+% the Free Software Foundation; either version 2 of the License, or
+% (at your option) any later version.
+%
+% Scanning procedures take the text by name and continue from its current
+% position, leaving it after what they return.  Results are new texts.
+
+class utilities;
+begin
+   integer version = 1;
+end;
+
+% -------------------------------------------------------------------------
+% Command line
+
+% Argument ind, or for a negative ind the whole command line;
+text procedure argvec(ind); integer ind;
+begin
+   external C procedure sw_argument is
+      text procedure sw_argument(argv, ind); integer argv, ind;;
+
+   if ind < 0 then begin
+      text line;
+      integer i;
+
+      for i := 0 step 1 until Argc - 1 do
+         line :- line & (if i > 0 then " " else notext)
+                 & sw_argument(Argv, i);
+      argvec :- line;
+   end
+   else if ind < Argc then
+      argvec :- sw_argument(Argv, ind);
+end;
+
+% -------------------------------------------------------------------------
+% Conversion to text
+
+text procedure nchars_as_text(n, c); integer n; character c;
+   if n > 0 then begin
+      text t;
+
+      t :- blanks(n);
+      while t.more do
+         t.putchar(c);
+      nchars_as_text :- t;
+   end;
+
+text procedure int_as_text(int); integer int;
+begin
+   text field;
+
+   field :- blanks(24);
+   field.putint(int);
+   int_as_text :- copy(frontstrip(field));
+end;
+
+text procedure int_as_text_fix(int, w); integer int, w;
+   int_as_text_fix :- fix_place(int_as_text(int), w);
+
+text procedure real_as_text(r, dig); real r; integer dig;
+begin
+   text field;
+
+   field :- blanks(48 + dig);
+   field.putfix(r, dig);
+   real_as_text :- copy(frontstrip(field));
+end;
+
+text procedure real_as_text_fix(r, dig, w); real r; integer dig, w;
+   real_as_text_fix :- fix_place(real_as_text(r, dig), w);
+
+text procedure char_as_text(char); character char;
+begin
+   text t;
+
+   t :- blanks(1);
+   t.putchar(char);
+   char_as_text :- t;
+end;
+
+% The part of t from its first non-blank character, or notext;
+text procedure frontstrip(t); text t;
+begin
+   integer i;
+
+   i := 1;
+   while i <= t.length and then t.sub(i, 1) = " " do
+      i := i + 1;
+   if i <= t.length then
+      frontstrip :- t.sub(i, t.length - i + 1);
+end;
+
+% t in a new text of length abs(w), at the right if w > 0 and at the left
+% if w < 0, or all stars if it does not fit; t itself if w = 0;
+text procedure fix_place(t, w); text t; integer w;
+   if w = 0 then
+      fix_place :- t
+   else begin
+      text field;
+
+      field :- blanks(abs(w));
+      if t.length > field.length then begin
+         while field.more do
+            field.putchar('*');
+      end
+      else if w > 0 then
+         field.sub(field.length - t.length + 1, t.length) := t
+      else
+         field.sub(1, t.length) := t;
+      fix_place :- field;
+   end;
+
+% -------------------------------------------------------------------------
+% Checking numbers: whether getint or getreal would read t without error
+
+boolean procedure ok_int(t); text t;
+begin
+   text s;
+   character c;
+
+   s :- t;
+   s.setpos(1);
+   c := sw_first_nonblank(s);
+   if (c = '+' or c = '-') and s.more then
+      c := s.getchar;
+   ok_int := digit(c);
+end;
+
+boolean procedure ok_real(t); text t;
+begin
+   text s;
+   character c;
+   boolean leading_point;
+
+   s :- t;
+   s.setpos(1);
+   c := sw_first_nonblank(s);
+   if (c = '+' or c = '-') and s.more then
+      c := s.getchar;
+   if c = '.' and s.more then begin
+      leading_point := true;
+      c := s.getchar;
+   end;
+   if digit(c) then begin
+      while digit(c) and s.more do
+         c := s.getchar;
+      if digit(c) or c <> '.' then
+         ok_real := true
+      else if not leading_point and s.more then
+         ok_real := digit(s.getchar);
+   end;
+end;
+
+% Moves s past leading blanks and returns the character after them;
+character procedure sw_first_nonblank(s); name s; text s;
+begin
+   character c;
+
+   c := ' ';
+   while c = ' ' and s.more do
+      c := s.getchar;
+   sw_first_nonblank := c;
+end;
+
+% -------------------------------------------------------------------------
+% Simple text operations, all giving new texts
+
+procedure outline(t); text t;
+begin
+   sysout.outtext(t);
+   sysout.outimage;
+end;
+
+text procedure insertchar(t, p, c); text t; integer p; character c;
+   if 1 <= p and p <= t.length + 1 then
+      insertchar :- copy(textstart(t, p) & char_as_text(c) & textend(t, p))
+   else
+      insertchar :- t;
+
+text procedure removechar(t, p); text t; integer p;
+   if 1 <= p and p <= t.length then
+      removechar :- copy(textstart(t, p) & textend(t, p + 1))
+   else
+      removechar :- t;
+
+% The part of t from position p;
+text procedure textend(t, p); text t; integer p;
+   if p <= 1 then
+      textend :- copy(t)
+   else if p <= t.length then
+      textend :- copy(t.sub(p, t.length - p + 1));
+
+% The part of t before position p;
+text procedure textstart(t, p); text t; integer p;
+   if p > t.length then
+      textstart :- copy(t)
+   else if p > 1 then
+      textstart :- copy(t.sub(1, p - 1));
+
+% -------------------------------------------------------------------------
+% Scanning
+
+% The character at the position of s, without moving it;
+character procedure sw_peek(s); text s;
+   sw_peek := s.sub(s.pos, 1).getchar;
+
+% The next run of characters satisfying b, skipping those before it;
+text procedure NextPartIn(t, b); name t; text t;
+   procedure b is boolean procedure b(c); character c;;
+begin
+   text s;
+   integer start;
+
+   s :- t;
+   if s =/= notext then begin
+      while s.more and then not b(sw_peek(s)) do
+         s.setpos(s.pos + 1);
+      if s.more then begin
+         start := s.pos;
+         while s.more and then b(sw_peek(s)) do
+            s.setpos(s.pos + 1);
+         NextPartIn :- copy(s.sub(start, s.pos - start));
+      end;
+      t.setpos(s.pos);
+   end;
+end;
+
+boolean procedure sw_word_char(c); character c;
+   sw_word_char := letter(c);
+
+% Norwegian letters, as Latin-1 characters or UTF-8 sequences;
+boolean procedure sw_ord_char(c); character c;
+   sw_ord_char := letter(c) or rank(c) >= 128;
+
+boolean procedure sw_nonblank(c); character c;
+   sw_nonblank := c > ' ';
+
+text procedure FirstWordIn(t); name t; text t;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   FirstWordIn :- NextWordIn(t);
+end;
+
+text procedure NextWordIn(t); name t; text t;
+   NextWordIn :- NextPartIn(t, sw_word_char);
+
+text procedure ForsteOrdI(t); name t; text t;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   ForsteOrdI :- NesteOrdI(t);
+end;
+
+text procedure NesteOrdI(t); name t; text t;
+   NesteOrdI :- NextPartIn(t, sw_ord_char);
+
+text procedure FirstTextItemIn(t); name t; text t;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   FirstTextItemIn :- NextTextItemIn(t);
+end;
+
+text procedure NextTextItemIn(t); name t; text t;
+   NextTextItemIn :- NextPartIn(t, sw_nonblank);
+
+text procedure FirstSepItemIn(t, sep); name t; text t; character sep;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   FirstSepItemIn :- NextSepItemIn(t, sep);
+end;
+
+% The text up to the next sep, or to the end; t continues after the sep;
+text procedure NextSepItemIn(t, sep); name t; text t; character sep;
+begin
+   text s;
+   integer start;
+
+   s :- t;
+   if s =/= notext and then s.more then begin
+      start := s.pos;
+      while s.more and then sw_peek(s) <> sep do
+         s.setpos(s.pos + 1);
+      NextSepItemIn :- copy(s.sub(start, s.pos - start));
+      if s.more then
+         s.setpos(s.pos + 1);
+      t.setpos(s.pos);
+   end;
+end;
+
+text procedure FirstIdentIn(t); name t; text t;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   FirstIdentIn :- NextIdentIn(t);
+end;
+
+% A letter followed by letters and digits;
+text procedure NextIdentIn(t); name t; text t;
+begin
+   text s;
+   integer start;
+
+   s :- t;
+   if s =/= notext then begin
+      while s.more and then not letter(sw_peek(s)) do
+         s.setpos(s.pos + 1);
+      if s.more then begin
+         start := s.pos;
+         while s.more and then (letter(sw_peek(s))
+                                or digit(sw_peek(s))) do
+            s.setpos(s.pos + 1);
+         NextIdentIn :- copy(s.sub(start, s.pos - start));
+      end;
+      t.setpos(s.pos);
+   end;
+end;
+
+text procedure FirstItemIn(t); name t; text t;
+begin
+   if t =/= notext then
+      t.setpos(1);
+   FirstItemIn :- NextItemIn(t);
+end;
+
+% An identifier, a number (digits with at most one point after the first
+% digit), or any other single non-blank character;
+text procedure NextItemIn(t); name t; text t;
+begin
+   text s;
+   integer start;
+   character c;
+
+   s :- t;
+   if s =/= notext then begin
+      while s.more and then sw_peek(s) = ' ' do
+         s.setpos(s.pos + 1);
+      if s.more then begin
+         start := s.pos;
+         c := s.getchar;
+         if letter(c) then begin
+            while s.more and then (letter(sw_peek(s))
+                                   or digit(sw_peek(s))) do
+               s.setpos(s.pos + 1);
+         end
+         else if digit(c) then begin
+            boolean point;
+
+            while s.more and then (digit(sw_peek(s))
+                                   or not point and
+                                      sw_peek(s) = '.') do begin
+               if sw_peek(s) = '.' then
+                  point := true;
+               s.setpos(s.pos + 1);
+            end;
+         end;
+         NextItemIn :- copy(s.sub(start, s.pos - start));
+      end;
+      t.setpos(s.pos);
+   end;
+end;
+
+% -------------------------------------------------------------------------
+% Prompting on the terminal
+
+procedure ask_and_wait_for_input(prompt); text prompt;
+begin
+   outtext(prompt);
+   breakoutimage;
+   inimage;
+end;
+
+character procedure sw_next_nonblank;
+begin
+   character c;
+
+   c := inchar;
+   while c = ' ' do
+      c := inchar;
+   sw_next_nonblank := c;
+end;
+
+% Reads a number after the prompt, asking again, with the message
+% "<complaint> '<c>'. <retry>", while the input does not start with one;
+real procedure sw_ask_number(prompt, integral, complaint, retry);
+   text prompt, complaint, retry; boolean integral;
+begin
+   character c;
+   integer sign;
+
+again:
+   ask_and_wait_for_input(prompt);
+   c := sw_next_nonblank;
+   sign := if c = '-' then -1 else 1;
+   if c = '-' or c = '+' then
+      c := inchar;
+   if not (digit(c) or not integral and c = '.') then begin
+      outline(complaint & " '" & char_as_text(c) & "'. " & retry);
+      go to again;
+   end;
+   sysin.setpos(sysin.pos - 1);
+   sw_ask_number := sign * (if integral then inint else inreal);
+end;
+
+integer procedure ask_for_int(prompt); text prompt;
+   ask_for_int := sw_ask_number(prompt, true,
+                                "Illegal character in integer:",
+                                "Try once more!");
+
+integer procedure be_om_int(prompt); text prompt;
+   be_om_int := sw_ask_number(prompt, true, "Ulovlig tegn i heltall:",
+                              "Prøv på nytt!");
+
+real procedure ask_for_real(prompt); text prompt;
+   ask_for_real := sw_ask_number(prompt, false,
+                                 "Illegal character in number:",
+                                 "Try once more!");
+
+real procedure be_om_real(prompt); text prompt;
+   be_om_real := sw_ask_number(prompt, false, "Ulovlig tegn i tall:",
+                               "Prøv på nytt!");
+
+character procedure be_om_char(prompt); text prompt;
+begin
+   character c;
+
+   ask_and_wait_for_input(prompt);
+   c := inchar;
+   while c = ' ' and sysin.more do
+      c := inchar;
+   be_om_char := c;
+end;
+
+character procedure ask_for_char(prompt); text prompt;
+   ask_for_char := be_om_char(prompt);
+
+% False only for an answer starting with n or N;
+boolean procedure be_om_bool(prompt); text prompt;
+begin
+   character c;
+
+   c := be_om_char(prompt);
+   be_om_bool := c <> 'n' and c <> 'N';
+end;
+
+boolean procedure ask_for_bool(prompt); text prompt;
+   ask_for_bool := be_om_bool(prompt);
+
+% The line typed, stripped of blanks at the end;
+text procedure be_om_text(prompt); text prompt;
+begin
+   ask_and_wait_for_input(prompt);
+   be_om_text :- copy(sysin.image.strip);
+   sysin.setpos(sysin.length + 1);
+end;
+
+text procedure ask_for_text(prompt); text prompt;
+   ask_for_text :- be_om_text(prompt);
+
+% -------------------------------------------------------------------------
+% Files read and written a line or an item at a time
+
+class SimpleInfile(filename); text filename;
+begin
+   ref(infile) sw_file;
+
+   boolean procedure readable;
+      readable := sw_file.open(blanks(200));
+
+   boolean procedure more_data;
+      more_data := not sw_file.lastitem;
+
+   boolean procedure more_lines;
+   begin
+      sw_file.inimage;
+      more_lines := not sw_file.endfile;
+   end;
+
+   procedure close;
+      sw_file.close;
+
+   text procedure sw_rest;
+      sw_rest :- sw_file.image.sub(sw_file.pos,
+                                   sw_file.length - sw_file.pos + 1);
+
+   boolean procedure int_next;
+      int_next := more_data and then ok_int(sw_rest);
+
+   boolean procedure real_next;
+      real_next := more_data and then ok_real(sw_rest);
+
+   text procedure getline;
+      if not sw_file.endfile then
+         getline :- copy(sw_file.image.strip);
+
+   integer procedure getint;
+      if int_next then
+         getint := sw_file.inint;
+
+   real procedure getreal;
+      if real_next then
+         getreal := sw_file.inreal;
+
+   character procedure getchar;
+      if more_data then
+         getchar := sw_file.inchar;
+
+   text procedure getword;
+      getword :- NextWordIn(sw_file.image);
+
+   text procedure lesord;
+      lesord :- NesteOrdI(sw_file.image);
+
+   text procedure gettext(sep); character sep;
+      if more_data then
+         gettext :- NextSepItemIn(sw_file.image, sep);
+
+   sw_file :- new infile(if filename == notext then "???" else filename);
+end;
+
+class SimpleOutfile(filename); text filename;
+begin
+   ref(outfile) sw_file;
+
+   boolean procedure writable;
+      writable := sw_file.open(blanks(200));
+
+   procedure putline(line); text line;
+   begin
+      sw_file.outtext(line);
+      sw_file.outimage;
+   end;
+
+   procedure close;
+      sw_file.close;
+
+   sw_file :- new outfile(if filename == notext then "???" else filename);
+end;
