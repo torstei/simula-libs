@@ -1,0 +1,116 @@
+begin
+   external class settools;
+
+   element class Word(w); text w;
+   begin
+      integer count;
+      text procedure key; key :- w;
+      procedure another(el); ref(element) el; count := count + 1;
+      text procedure as_text;
+         as_text :- if count = 0 then w else w & "*" & int_text(count + 1);
+   end;
+
+   text procedure int_text(i); integer i;
+   begin
+      text t;
+      integer k;
+      t :- blanks(12);
+      t.putint(i);
+      k := 1;
+      while t.sub(k, 1) = " " do k := k + 1;
+      int_text :- t.sub(k, 13 - k);
+   end;
+
+   procedure show(title, c); text title; ref(Container) c;
+   begin
+      outtext(title); outtext(": "); outtext(c.as_text);
+      outtext(" size "); outint(c.size, 0); outimage;
+   end;
+
+   ref(element) procedure upper(el); ref(element) el;
+      upper :- new Word(upcase(copy(el qua Word.w)));
+
+   boolean procedure isshort(el); ref(element) el;
+      isshort := el qua Word.w.length <= 3;
+
+   integer visits;
+   procedure visit(el); ref(element) el; visits := visits + 1;
+
+   ref(Set) s; ref(Sequence) q, r; ref(Stack) st; ref(Bag) b; ref(table) tb;
+   ref(element) e, f; ref(Word) cat;
+   integer pairs;
+
+   s :- new Set;
+   s.add_element(new Word("pear")).add_element(new Word("apple"))
+    .add_element(new Word("fig"));
+   cat :- new Word("cat");
+   s.add_element(cat);
+   show("set sorted", s);
+   s.add_element(new Word("cat"));
+   outtext("replaced: "); outtext(if s.find_element("cat") == cat then "no" else "yes"); outimage;
+   outtext("add_ok dup: "); outtext(if s.add_element_ok(new Word("fig")) then "true" else "false"); outimage;
+   outtext("find fig: "); outtext(s.find_element("fig").as_text); outimage;
+   outtext("find none: "); outtext(if s.find_element("kiwi") == none then "none" else "?"); outimage;
+   outtext("after b: "); outtext(s.find_element_after("b").as_text); outimage;
+   outtext("after z: "); outtext(if s.find_element_after("z") == none then "none" else "?"); outimage;
+   outtext("element 2: "); outtext(s.element_number(2).as_text); outimage;
+   outtext("remove fig: "); outtext(s.remove_element("fig").as_text); outimage;
+   show("set", s);
+
+   e :- s.first_element;
+   while e =/= none do begin
+      f :- s.first_element;
+      while f =/= none do begin pairs := pairs + 1; f :- s.next_element; end;
+      e :- s.next_element;
+   end;
+   outtext("nested pairs: "); outint(pairs, 0); outimage;
+
+   e :- s.first_element;
+   while e =/= none do begin
+      if e qua Word.w = "cat" then s.remove_current;
+      e :- s.next_element;
+   end;
+   show("removed current", s);
+
+   q :- new Sequence;
+   q.append(new Word("one")).append(new Word("two")).append(new Word("three"));
+   show("sequence", q);
+   outtext("pop: "); outtext(q.pop.as_text); outtext(" top: "); outtext(q.top.as_text); outimage;
+   r :- new Sequence;
+   r.append(new Word("four"));
+   q.concatenate(r);
+   show("concatenated", q);
+   q.for_each_element(visit);
+   outtext("visits: "); outint(visits, 0); outimage;
+   q.filter(isshort);
+   show("filtered", q);
+   q.map(upper);
+   show("mapped", q);
+
+   st :- new Stack;
+   st.push(new Word("a")); st.push(new Word("b")); st.push(new Word("c"));
+   show("stack", st);
+   outtext("pop: "); outtext(st.pop.as_text); outtext(" top: "); outtext(st.top.as_text); outimage;
+
+   b :- new Bag;
+   b.add_element(new Word("to")).add_element(new Word("be")).add_element(new Word("or"))
+    .add_element(new Word("not")).add_element(new Word("to")).add_element(new Word("be"));
+   show("bag", b);
+   outtext("has or: "); outtext(if b.has_element(new Word("or")) then "true" else "false"); outimage;
+
+   ! the same element in two containers;
+   q.make_empty; q.append(cat); st.push(cat);
+   cat.count := 4;
+   outtext("shared: "); outtext(q.top.as_text); outtext(" "); outtext(st.top.as_text); outimage;
+   r :- new Sequence;
+   r.append(q).append(st);
+   show("container in container", r);
+
+   tb :- new table(2);
+   tb.add_element(new Word("m")); tb.add_element(new Word("c"));
+   outtext("table full: "); outtext(if tb.is_full then "true" else "false");
+   tb :- tb.increase;
+   tb.add_element(new Word("x"));
+   outtext(" size "); outint(tb.size, 0); outtext(" full "); outtext(if tb.is_full then "true" else "false");
+   outtext(" index of n: "); outint(tb.find_index("n"), 0); outimage;
+end

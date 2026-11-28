@@ -1,0 +1,513 @@
+% settools.sim -- elements and containers, with the interface of SetTools.
+%
+% Copyright (C) 2026 Torstein Tauno Svendsen
+%
+% This program is free software; you can redistribute it and/or modify
+% it under the terms of the GNU General Public License as published by
+% the Free Software Foundation; either version 2 of the License, or
+% (at your option) any later version.
+%
+% An element may be in any number of containers at the same time.
+% Containers keep their elements in a growable array; Set, Tabled_set and
+% table keep it sorted by key, Bag by the elements' precedes.
+
+class Settools;
+begin
+   integer versjon = 2;
+end;
+
+class element;
+   virtual:
+      procedure key is text procedure key;;
+      procedure equiv is boolean procedure equiv(el); ref(element) el;;
+      procedure precedes is boolean procedure precedes(el); ref(element) el;;
+      procedure another is procedure another(el); ref(element) el;;
+      procedure as_text is text procedure as_text;;
+      procedure display is procedure display;;
+begin
+   text procedure key;
+      key :- notext;
+
+   boolean procedure equiv(el); ref(element) el;
+      equiv := el =/= none and then key = el.key;
+
+   boolean procedure precedes(el); ref(element) el;
+      precedes := el == none or else key < el.key;
+
+   procedure another(el); ref(element) el;
+      ;
+
+   text procedure as_text;
+      as_text :- key;
+
+   procedure display;
+      outtext(as_text);
+end;
+
+element class index_element(index); integer index;;
+
+class sw_cells(n); integer n;
+begin
+   ref(element) array a(1:n);
+end;
+
+class sw_cursor(pos, prev); integer pos; ref(sw_cursor) prev;;
+
+element class Container;
+   virtual:
+      procedure is_empty is boolean procedure is_empty;;
+      procedure size is integer procedure size;;
+      procedure element_number is
+         ref(element) procedure element_number(elnr); integer elnr;;
+      procedure first_element is ref(element) procedure first_element;;
+      procedure next_element is ref(element) procedure next_element;;
+      procedure remove_current is ref(element) procedure remove_current;;
+      procedure make_empty is ref(Container) procedure make_empty;;
+      procedure NewContainer is ref(Container) procedure NewContainer;;
+begin
+   ref(sw_cells) sw_store;
+   integer sw_count;
+
+   ! Position of the element last returned by first_element or
+     next_element, and the positions of iterations it interrupted;
+   integer sw_pos;
+   ref(sw_cursor) sw_outer;
+
+   procedure sw_insert(i, el); integer i; ref(element) el;
+   begin
+      integer j;
+
+      if sw_store == none then
+         sw_store :- new sw_cells(8)
+      else if sw_count = sw_store.n then begin
+         ref(sw_cells) bigger;
+
+         bigger :- new sw_cells(2 * sw_store.n);
+         for j := 1 step 1 until sw_count do
+            bigger.a(j) :- sw_store.a(j);
+         sw_store :- bigger;
+      end;
+      for j := sw_count step -1 until i do
+         sw_store.a(j + 1) :- sw_store.a(j);
+      sw_store.a(i) :- el;
+      sw_count := sw_count + 1;
+      if i <= sw_pos then
+         sw_pos := sw_pos + 1;
+   end;
+
+   ref(element) procedure sw_delete(i); integer i;
+   begin
+      integer j;
+
+      sw_delete :- sw_store.a(i);
+      for j := i step 1 until sw_count - 1 do
+         sw_store.a(j) :- sw_store.a(j + 1);
+      sw_store.a(sw_count) :- none;
+      sw_count := sw_count - 1;
+      if i <= sw_pos then
+         sw_pos := sw_pos - 1;
+   end;
+
+   ! The first position whose key is not less than k, given that the
+     elements are sorted by key;
+   integer procedure sw_key_index(k); text k;
+   begin
+      integer lo, hi, mid;
+
+      lo := 1;
+      hi := sw_count + 1;
+      while lo < hi do begin
+         mid := (lo + hi) // 2;
+         if sw_store.a(mid).key < k then
+            lo := mid + 1
+         else
+            hi := mid;
+      end;
+      sw_key_index := lo;
+   end;
+
+   boolean procedure is_empty;
+      is_empty := sw_count = 0;
+
+   integer procedure size;
+      size := sw_count;
+
+   ref(element) procedure element_number(elnr); integer elnr;
+      if 1 <= elnr and elnr <= sw_count then
+         element_number :- sw_store.a(elnr);
+
+   ref(element) procedure last_element;
+      if sw_count > 0 then
+         last_element :- sw_store.a(sw_count);
+
+   ref(element) procedure first_element;
+   begin
+      sw_outer :- new sw_cursor(sw_pos, sw_outer);
+      sw_pos := 0;
+      first_element :- next_element;
+   end;
+
+   ! At the end of an iteration, the one it interrupted continues;
+   ref(element) procedure next_element;
+      if sw_pos < sw_count then begin
+         sw_pos := sw_pos + 1;
+         next_element :- sw_store.a(sw_pos);
+      end
+      else if sw_outer =/= none then begin
+         sw_pos := sw_outer.pos;
+         sw_outer :- sw_outer.prev;
+      end;
+
+   ref(element) procedure remove_current;
+      if 1 <= sw_pos and sw_pos <= sw_count then
+         remove_current :- sw_delete(sw_pos);
+
+   ref(Container) procedure remove_head;
+   begin
+      if sw_count > 0 then
+         sw_delete(1);
+      remove_head :- this Container;
+   end;
+
+   ref(element) procedure remove_last;
+      if sw_count > 0 then
+         remove_last :- sw_delete(sw_count);
+
+   procedure add_last(el); ref(element) el;
+      sw_insert(sw_count + 1, el);
+
+   ref(Container) procedure make_empty;
+   begin
+      sw_store :- none;
+      sw_count := sw_pos := 0;
+      sw_outer :- none;
+      make_empty :- this Container;
+   end;
+
+   ref(Container) procedure for_each_element(p);
+      procedure p is procedure p(el); ref(element) el;;
+   begin
+      ref(element) el;
+
+      el :- first_element;
+      while el =/= none do begin
+         p(el);
+         el :- next_element;
+      end;
+      for_each_element :- this Container;
+   end;
+
+   ref(Container) procedure map(f);
+      procedure f is ref(element) procedure f(el); ref(element) el;;
+   begin
+      integer i;
+
+      for i := 1 step 1 until sw_count do
+         sw_store.a(i) :- f(sw_store.a(i));
+      map :- this Container;
+   end;
+
+   ref(Container) procedure filter(b);
+      procedure b is boolean procedure b(el); ref(element) el;;
+   begin
+      integer i, kept;
+
+      for i := 1 step 1 until sw_count do
+         if b(sw_store.a(i)) then begin
+            kept := kept + 1;
+            sw_store.a(kept) :- sw_store.a(i);
+         end;
+      for i := kept + 1 step 1 until sw_count do
+         sw_store.a(i) :- none;
+      sw_count := kept;
+      sw_pos := 0;
+      filter :- this Container;
+   end;
+
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Container;
+
+   text procedure as_text;
+   begin
+      text t;
+      integer i;
+
+      t :- "{";
+      for i := 1 step 1 until sw_count do
+         t :- t & (if i > 1 then ", " else notext) & sw_store.a(i).as_text;
+      as_text :- t & "}";
+   end;
+
+   procedure display;
+   begin
+      integer i;
+
+      outtext("{");
+      for i := 1 step 1 until sw_count do begin
+         if i > 1 then
+            outtext(", ");
+         sw_store.a(i).display;
+      end;
+      outtext("}");
+   end;
+end;
+
+Container class Sequence;
+begin
+   ref(element) procedure pop;
+      if sw_count > 0 then
+         pop :- sw_delete(1);
+
+   ref(element) procedure top;
+      top :- element_number(1);
+
+   ref(Sequence) procedure append(el); ref(element) el;
+   begin
+      add_last(el);
+      append :- this Sequence;
+   end;
+
+   ref(Sequence) procedure concatenate(s); ref(Sequence) s;
+   begin
+      integer i, n;
+
+      n := s.size;
+      for i := 1 step 1 until n do
+         add_last(s.element_number(i));
+      concatenate :- this Sequence;
+   end;
+
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Sequence;
+end;
+
+Container class Stack;
+begin
+   ref(element) procedure push(el); ref(element) el;
+   begin
+      sw_insert(1, el);
+      push :- el;
+   end;
+
+   ref(element) procedure pop;
+      if sw_count > 0 then
+         pop :- sw_delete(1);
+
+   ref(element) procedure top;
+      top :- element_number(1);
+
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Stack;
+end;
+
+Container class Set;
+   virtual:
+      procedure add_element is ref(Set) procedure add_element(el); ref(element) el;;
+      procedure find_element is ref(element) procedure find_element(k); text k;;
+      procedure find_element_after is
+         ref(element) procedure find_element_after(k); text k;;
+      procedure remove_element is ref(element) procedure remove_element(k); text k;;
+begin
+   ! An element whose key is already present replaces the one there;
+   ref(Set) procedure add_element(el); ref(element) el;
+   begin
+      if el =/= none then begin
+         integer i;
+
+         i := sw_key_index(el.key);
+         if i <= sw_count and then sw_store.a(i).key = el.key then
+            sw_store.a(i) :- el
+         else
+            sw_insert(i, el);
+      end;
+      add_element :- this Set;
+   end;
+
+   boolean procedure add_element_ok(el); ref(element) el;
+      if el =/= none and then not has_element(el.key) then begin
+         add_element(el);
+         add_element_ok := true;
+      end;
+
+   ref(Set) procedure union(s); ref(Set) s;
+   begin
+      integer i, n;
+
+      n := s.size;
+      for i := 1 step 1 until n do
+         add_element(s.element_number(i));
+      union :- this Set;
+   end;
+
+   boolean procedure has_element(k); text k;
+      has_element := find_element(k) =/= none;
+
+   ref(element) procedure find_element(k); text k;
+   begin
+      integer i;
+
+      i := sw_key_index(k);
+      if i <= sw_count and then sw_store.a(i).key = k then
+         find_element :- sw_store.a(i);
+   end;
+
+   ! The first element whose key is not less than k;
+   ref(element) procedure find_element_after(k); text k;
+      find_element_after :- element_number(sw_key_index(k));
+
+   ref(element) procedure remove_element(k); text k;
+   begin
+      integer i;
+
+      i := sw_key_index(k);
+      if i <= sw_count and then sw_store.a(i).key = k then
+         remove_element :- sw_delete(i);
+   end;
+
+   boolean procedure remove_element_ok(k); text k;
+      remove_element_ok := remove_element(k) =/= none;
+
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Set;
+end;
+
+Set class Tabled_set;
+begin
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Tabled_set;
+end;
+
+Container class Bag;
+begin
+   ! An element equivalent to one already present is passed to that
+     element's another instead of being added;
+   ref(Bag) procedure add_element(el); ref(element) el;
+   begin
+      if el =/= none then begin
+         ref(element) same;
+
+         same :- find_equiv_element(el);
+         if same =/= none then
+            same.another(el)
+         else begin
+            integer i;
+
+            i := 1;
+            while i <= sw_count and then not el.precedes(sw_store.a(i)) do
+               i := i + 1;
+            sw_insert(i, el);
+         end;
+      end;
+      add_element :- this Bag;
+   end;
+
+   ref(Bag) procedure union(b); ref(Bag) b;
+   begin
+      integer i, n;
+
+      n := b.size;
+      for i := 1 step 1 until n do
+         add_element(b.element_number(i));
+      union :- this Bag;
+   end;
+
+   boolean procedure has_element(el); ref(element) el;
+      has_element := find_equiv_element(el) =/= none;
+
+   ref(element) procedure find_equiv_element(el); ref(element) el;
+   begin
+      integer i;
+
+      for i := 1 step 1 until sw_count do
+         if sw_store.a(i).equiv(el) then begin
+            find_equiv_element :- sw_store.a(i);
+            go to found;
+         end;
+   found:
+   end;
+
+   ref(Container) procedure NewContainer;
+      NewContainer :- new Bag;
+end;
+
+! A table of at most table_size elements, sorted by key;
+class table(table_size); integer table_size;
+begin
+   ref(Set) sw_set;
+   integer number_of_elements;
+
+   procedure add_element(el); ref(element) el;
+   begin
+      sw_set.add_element(el);
+      number_of_elements := sw_set.size;
+   end;
+
+   boolean procedure has_element(k); text k;
+      has_element := sw_set.has_element(k);
+
+   ref(element) procedure remove_element(k); text k;
+   begin
+      remove_element :- sw_set.remove_element(k);
+      number_of_elements := sw_set.size;
+   end;
+
+   ref(element) procedure find_element(k); text k;
+      find_element :- sw_set.find_element(k);
+
+   ref(element) procedure find_element_after(k); text k;
+      find_element_after :- sw_set.find_element_after(k);
+
+   ref(element) procedure first_element;
+      first_element :- sw_set.first_element;
+
+   ref(element) procedure next_element;
+      next_element :- sw_set.next_element;
+
+   ref(element) procedure remove_current;
+   begin
+      remove_current :- sw_set.remove_current;
+      number_of_elements := sw_set.size;
+   end;
+
+   integer procedure size;
+      size := number_of_elements;
+
+   boolean procedure is_empty;
+      is_empty := number_of_elements = 0;
+
+   boolean procedure is_full;
+      is_full := number_of_elements >= table_size;
+
+   boolean procedure is_almost_empty;
+      is_almost_empty := number_of_elements < table_size // 4
+                         and table_size > 1;
+
+   ref(element) procedure element_number(number); integer number;
+      element_number :- sw_set.element_number(number);
+
+   ! A table twice or half the size, holding the same elements;
+   ref(table) procedure increase;
+   begin
+      increase :- sw_resized(2 * table_size);
+   end;
+
+   ref(table) procedure decrease;
+   begin
+      decrease :- sw_resized(table_size // 2);
+   end;
+
+   ref(table) procedure sw_resized(n); integer n;
+   begin
+      ref(table) t;
+
+      t :- new table(n);
+      t.sw_set :- sw_set;
+      t.number_of_elements := number_of_elements;
+      sw_resized :- t;
+   end;
+
+   integer procedure find_index(k); text k;
+      find_index := sw_set.sw_key_index(k);
+
+   sw_set :- new Set;
+end;

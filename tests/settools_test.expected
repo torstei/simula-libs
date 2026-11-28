@@ -1,0 +1,25 @@
+set sorted: {apple, cat, fig, pear} size 4
+replaced: yes
+add_ok dup: false
+find fig: fig
+find none: none
+after b: cat
+after z: none
+element 2: cat
+remove fig: fig
+set: {apple, cat, pear} size 3
+nested pairs: 9
+removed current: {apple, pear} size 2
+sequence: {one, two, three} size 3
+pop: one top: two
+concatenated: {two, three, four} size 3
+visits: 3
+filtered: {two} size 1
+mapped: {TWO} size 1
+stack: {c, b, a} size 3
+pop: c top: b
+bag: {be*2, not, or, to*2} size 4
+has or: true
+shared: cat*5 cat*5
+container in container: {{cat*5}, {cat*5, b, a}} size 2
+table full: true size 3 full false index of n: 3

@@ -1,0 +1,7 @@
+build/
+tests/*.c
+tests/*.o
+tests/*.shl
+tests/*.log
+tests/*.out
+tests/settools_test
