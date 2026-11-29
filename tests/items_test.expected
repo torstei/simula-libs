@@ -1,0 +1,5 @@
+name [Ada] age 42 kind true
+label right of field: yes
+prompt 12
+lines 2 [a     42]
+after MakeEmpty: lines 0, name []

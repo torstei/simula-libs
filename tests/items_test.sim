@@ -1,0 +1,55 @@
+begin
+   external class windowtools;
+
+   MainWindow class TestWindow;
+   begin
+      boolean entered;
+      procedure InputInSubwindow(sw); ref(SubWindow) sw;
+         entered := true;
+   end;
+
+   ref(TestWindow) w;
+   ref(TextItemWindow) nm;
+   ref(IntItemWindow) age;
+   ref(BoolItemWindow) kind;
+   ref(PromptWindow) p;
+   ref(ScrollWindow) s;
+
+   w :- new TestWindow("items");
+   w.SetSize(400, 320).Show;
+   nm :- w.MakeTextItemWindow;
+   nm.SetMaxChars(20).SetLabel("Name:");
+   age :- w.MakeIntItemWindow;
+   age.SetMaxChars(4).PlaceBelow(nm).SetLabel("Age:");
+   kind :- w.MakeBoolItemWindow;
+   kind.PlaceRightof(age).SetLabel("Kind?");
+   s :- w.MakeScrollWindow;
+   s.PlaceBelow(age);
+   p :- w.MakePromptWindow;
+
+   w.AllowInput;
+   nm.PlacePointerRight;
+   while not w.entered do
+      w.handle_event;
+   outtext("name [" & nm.gettext & "] age " & int_as_text(age.getint)
+           & " kind " & (if kind.getbool then "true" else "false"));
+   outimage;
+   outtext("label right of field: "
+           & (if age.min_x < age.current_minx then "yes" else "no"));
+   outimage;
+
+   w.DisallowInput;
+   outtext("prompt " & int_as_text(p.ask_for_int("Number?"))); outimage;
+
+   s.outline("one");
+   s.outtext("a");
+   s.setpos(5);
+   s.outint(42, 4);
+   s.outimage;
+   outtext("lines " & int_as_text(s.nlines) & " [" & s.line(2) & "]");
+   outimage;
+   w.MakeEmpty;
+   outtext("after MakeEmpty: lines " & int_as_text(s.nlines) & ", name ["
+           & nm.gettext & "]");
+   outimage;
+end

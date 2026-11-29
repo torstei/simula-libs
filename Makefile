@@ -10,7 +10,7 @@ LIBS = $(shell pkg-config --libs sdl3 pangocairo) -lm
 
 MODULES = settools utilities windowtools
 COBJECTS = util core
-TESTS = settools_test utilities_test windowtools_test
+TESTS = settools_test utilities_test windowtools_test items_test
 
 all: $(MODULES:%=$(BUILD)/%.atr) $(COBJECTS:%=$(BUILD)/%.o)
 

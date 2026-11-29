@@ -8,3 +8,4 @@ tests/settools_test
 tests/utilities_test
 tests/*.tmp
 tests/windowtools_test
+tests/items_test

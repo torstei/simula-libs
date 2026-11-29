@@ -1,0 +1,14 @@
+wait 200
+type Ada
+key Tab
+type 42
+key Tab
+key Space
+key Return
+wait 200
+type x7
+key Return
+wait 200
+type 12
+key Return
+wait 200

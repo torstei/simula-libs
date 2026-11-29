@@ -1,4 +1,4 @@
-% windowtools.sim -- windows, drawing, buttons and events, with the
+% windowtools.sim -- windows, drawing, buttons, input and events, with the
 % interface of WindowTools.
 %
 % Copyright (C) 2026 Torstein Tauno Svendsen
@@ -32,6 +32,9 @@ integer procedure sw_theme_hover; sw_theme_hover := 16RDFDCD8;
 integer procedure sw_theme_pressed; sw_theme_pressed := 16RD0CCC7;
 integer procedure sw_theme_accent; sw_theme_accent := 16R3584E4;
 integer procedure sw_theme_dim; sw_theme_dim := 16R9A9996;
+integer procedure sw_theme_field; sw_theme_field := 16RFFFFFF;
+integer procedure sw_theme_readonly; sw_theme_readonly := 16RF2F1F0;
+integer procedure sw_theme_error; sw_theme_error := 16RC01C28;
 
 % -------------------------------------------------------------------------
 
@@ -41,6 +44,44 @@ element class XWindow;
       procedure Refresh is procedure Refresh;;
       procedure Show is ref(XWindow) procedure Show;;
       procedure Wait is ref(XWindow) procedure Wait;;
+      procedure TopWindow is ref(XWindow) procedure TopWindow;;
+      procedure PlaceAt is
+         ref(XWindow) procedure PlaceAt(minx, miny); integer minx, miny;;
+      procedure PlaceUpLeft is ref(XWindow) procedure PlaceUpLeft;;
+      procedure PlaceUpRight is ref(XWindow) procedure PlaceUpRight;;
+      procedure PlaceDownLeft is ref(XWindow) procedure PlaceDownLeft;;
+      procedure PlaceDownRight is ref(XWindow) procedure PlaceDownRight;;
+      procedure PlaceCentered is ref(XWindow) procedure PlaceCentered;;
+      procedure PlaceWithCenterIn is
+         ref(XWindow) procedure PlaceWithCenterIn(x, y); integer x, y;;
+      procedure PlaceBelow is
+         ref(XWindow) procedure PlaceBelow(wnd); ref(XWindow) wnd;;
+      procedure PlaceAbove is
+         ref(XWindow) procedure PlaceAbove(wnd); ref(XWindow) wnd;;
+      procedure PlaceRightof is
+         ref(XWindow) procedure PlaceRightof(wnd); ref(XWindow) wnd;;
+      procedure PlaceLeftof is
+         ref(XWindow) procedure PlaceLeftof(wnd); ref(XWindow) wnd;;
+      procedure PlaceLeftBelow is
+         ref(XWindow) procedure PlaceLeftBelow(wnd); ref(XWindow) wnd;;
+      procedure PlaceRightBelow is
+         ref(XWindow) procedure PlaceRightBelow(wnd); ref(XWindow) wnd;;
+      procedure PlaceAfter is
+         ref(XWindow) procedure PlaceAfter(wnd); ref(XWindow) wnd;;
+      procedure PlaceBefore is
+         ref(XWindow) procedure PlaceBefore(wnd); ref(XWindow) wnd;;
+      procedure PlacePointerRight is ref(XWindow) procedure PlacePointerRight;;
+      procedure SetLabel is
+         ref(XWindow) procedure SetLabel(a_label); text a_label;;
+      procedure SetHeading is
+         ref(XWindow) procedure SetHeading(heading); text heading;;
+      procedure SetMaxChars is ref(XWindow) procedure SetMaxChars(c); integer c;;
+      procedure SetLines is ref(XWindow) procedure SetLines(lines); integer lines;;
+      procedure AllowChoice is ref(XWindow) procedure AllowChoice;;
+      procedure DisallowChoice is ref(XWindow) procedure DisallowChoice;;
+      procedure AllowInput is ref(XWindow) procedure AllowInput;;
+      procedure DisallowInput is ref(XWindow) procedure DisallowInput;;
+      procedure MakeEmpty is ref(XWindow) procedure MakeEmpty;;
       procedure handle_button_down is
          procedure handle_button_down(button); integer button;;
       procedure handle_button_up is
@@ -66,6 +107,12 @@ element class XWindow;
       procedure PerformIn is
          procedure PerformIn(heading, wnd); text heading; ref(SubWindow) wnd;;
       procedure ClickInButton is procedure ClickInButton(b); ref(Button) b;;
+      procedure LineChoice is procedure LineChoice(line); text line;;
+      procedure LineChoiceIn is
+         procedure LineChoiceIn(line, line_number, wnd);
+            text line; integer line_number; ref(XWindow) wnd;;
+      procedure InputInSubwindow is
+         procedure InputInSubwindow(sw); ref(SubWindow) sw;;
       procedure SizeChange_in_SubWindow is
          procedure SizeChange_in_SubWindow(wnd); ref(SubWindow) wnd;;
 begin
@@ -92,6 +139,7 @@ begin
       procedure SwSelect(id, mask); integer id, mask;;
    external C procedure sw_clear is
       procedure SwClear(id, x, y, w, h); integer id, x, y, w, h;;
+   external C procedure sw_focus is procedure SwFocus(id); integer id;;
    external C procedure sw_alarm is
       procedure SwAlarm(id, ms); integer id, ms;;
    external C procedure sw_point is
@@ -157,10 +205,14 @@ begin
    integer sw_id;
    integer current_minx, current_miny, current_width, current_height,
        current_border_width, subwindow_spacing;
-   boolean mapped, destroyed, fancy;
+   boolean mapped, destroyed, fancy, norsk_tekst;
 
    integer sw_fg, sw_fill, sw_bg, sw_line_width, sw_font_id;
    text FGColor, FillColor, BGColor, current_font_name;
+
+   ! A heading along the top, and a label at the left in the parent;
+   text heading_text, current_label;
+   integer label_width;
 
    ref(Sequence) children;
    ref(XWindow) LastSubWindow;
@@ -196,8 +248,10 @@ begin
    procedure sw_event(kind, ex, ey, detail, ch);
       integer kind, ex, ey, detail; character ch;
    if not destroyed then begin
-      if kind = sw_refresh then
-         Refresh
+      if kind = sw_refresh then begin
+         Refresh;
+         sw_decorate;
+      end
       else if kind = sw_button_down then begin
          sw_pressed := detail;
          sw_press_x := ex;
@@ -223,6 +277,7 @@ begin
       else if kind = sw_resize then begin
          current_width := ex;
          current_height := ey;
+         ReplaceSubWindows;
          handle_configure;
       end
       else if kind = sw_alarm_event then
@@ -245,7 +300,39 @@ begin
       else
          handle_special_key_down(key_sym);
 
-   ! ------------------------------------------------------------------
+   ! The heading and the labels of the subwindows, drawn after Refresh;
+   procedure sw_decorate;
+   begin
+      ref(element) e;
+
+      if heading_text =/= notext then begin
+         SwClear(sw_id, 0, 0, width, head_height);
+         SwText(sw_id, subwindow_spacing + 2, 5 + font_ascent, heading_text,
+                heading_text.length, sw_font_id, sw_fg, sw_draw);
+      end;
+      e :- children.first_element;
+      while e =/= none do begin
+         if e qua XWindow.mapped and e qua XWindow.current_label =/= notext
+         then
+            sw_draw_label(e qua XWindow);
+         e :- children.next_element;
+      end;
+   end;
+
+   procedure sw_draw_label(child); ref(XWindow) child;
+   begin
+      integer lw, x;
+
+      lw := width_of_text(child.current_label);
+      x := child.current_minx - lw - subwindow_spacing;
+      SwClear(sw_id, x - 1, child.current_miny, lw + 2, child.max_y
+              - child.current_miny);
+      SwText(sw_id, x, child.current_miny + (child.max_y - child.current_miny
+             + font_ascent - font_descent) // 2, child.current_label,
+             child.current_label.length, sw_font_id, sw_fg, sw_draw);
+   end;
+
+   ! ------------------------------------------------------------------;
    ! Event handlers, for programs to redefine;
 
    procedure Refresh; begin end;
@@ -264,7 +351,12 @@ begin
    procedure handle_alarm; begin end;
    procedure handle_configure; begin end;
    procedure ClickInButton(b); ref(Button) b; begin end;
-   procedure PerformIn(heading, wnd); text heading; ref(SubWindow) wnd;;
+   procedure PerformIn(heading, wnd); text heading; ref(SubWindow) wnd;
+      begin end;
+   procedure LineChoice(line); text line; begin end;
+   procedure LineChoiceIn(line, line_number, wnd);
+      text line; integer line_number; ref(XWindow) wnd; begin end;
+   procedure InputInSubwindow(sw); ref(SubWindow) sw; begin end;
    procedure SizeChange_in_SubWindow(wnd); ref(SubWindow) wnd; begin end;
 
    ! A key that is a button's shortcut clicks that button;
@@ -276,7 +368,7 @@ begin
       while e =/= none do begin
          if e in Button then begin
             inspect e qua Button do
-               if key_set and shortcut = k then begin
+               if key_set and shortcut = k and mapped then begin
                   Click;
                   go to clicked;
                end;
@@ -286,7 +378,7 @@ begin
    clicked:
    end;
 
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
    ! Waiting for events;
 
    boolean button_choice_made;
@@ -317,7 +409,7 @@ begin
       while SwPending > 0 do
          SwPump(0);
 
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
    ! Which events the window gets;
 
    boolean key_sensitized, button_press_sensitized,
@@ -387,15 +479,19 @@ begin
    procedure SetAlarm(Time); integer Time;
       SwAlarm(sw_id, 1000 * Time);
 
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
    ! Geometry;
 
    integer procedure width; width := current_width;
    integer procedure height; height := current_height;
    integer procedure BorderWidth; BorderWidth := current_border_width;
    integer procedure SubwindowSpacing; SubwindowSpacing := subwindow_spacing;
-   integer procedure head_height; head_height := 0;
-   integer procedure min_x; min_x := current_minx;
+
+   integer procedure head_height;
+      head_height := if heading_text == notext then 0 else font_height + 10;
+
+   ! The extent of the window in its parent, with its label;
+   integer procedure min_x; min_x := current_minx - label_width;
    integer procedure min_y; min_y := current_miny;
    integer procedure max_x;
       max_x := current_minx + current_width + 2 * current_border_width;
@@ -436,6 +532,36 @@ begin
       PlaceAt :- this XWindow;
    end;
 
+   ! Placements relative to other windows are for subwindows;
+   ref(XWindow) procedure PlaceUpLeft; PlaceUpLeft :- this XWindow;
+   ref(XWindow) procedure PlaceUpRight; PlaceUpRight :- this XWindow;
+   ref(XWindow) procedure PlaceDownLeft; PlaceDownLeft :- this XWindow;
+   ref(XWindow) procedure PlaceDownRight; PlaceDownRight :- this XWindow;
+   ref(XWindow) procedure PlaceCentered; PlaceCentered :- this XWindow;
+   ref(XWindow) procedure PlaceWithCenterIn(x, y); integer x, y;
+      PlaceWithCenterIn :- this XWindow;
+   ref(XWindow) procedure PlaceBelow(wnd); ref(XWindow) wnd;
+      PlaceBelow :- this XWindow;
+   ref(XWindow) procedure PlaceAbove(wnd); ref(XWindow) wnd;
+      PlaceAbove :- this XWindow;
+   ref(XWindow) procedure PlaceRightof(wnd); ref(XWindow) wnd;
+      PlaceRightof :- this XWindow;
+   ref(XWindow) procedure PlaceLeftof(wnd); ref(XWindow) wnd;
+      PlaceLeftof :- this XWindow;
+   ref(XWindow) procedure PlaceLeftBelow(wnd); ref(XWindow) wnd;
+      PlaceLeftBelow :- this XWindow;
+   ref(XWindow) procedure PlaceRightBelow(wnd); ref(XWindow) wnd;
+      PlaceRightBelow :- this XWindow;
+   ref(XWindow) procedure PlaceAfter(wnd); ref(XWindow) wnd;
+      PlaceAfter :- this XWindow;
+   ref(XWindow) procedure PlaceBefore(wnd); ref(XWindow) wnd;
+      PlaceBefore :- this XWindow;
+   ref(XWindow) procedure PlacePointerRight;
+      PlacePointerRight :- this XWindow;
+
+   ref(XWindow) procedure TopWindow;
+      TopWindow :- this XWindow;
+
    ref(XWindow) procedure SetBorderWidth(w); integer w;
    begin
       current_border_width := max(0, w);
@@ -449,20 +575,44 @@ begin
       SetSubwindowSpacing :- this XWindow;
    end;
 
-   ! The size that holds all subwindows;
-   ref(XWindow) procedure SetSizeToSubwindowSize;
+   ! Places the subwindows again by the rules they were placed by;
+   procedure ReplaceSubWindows;
    begin
-      integer w, h;
       ref(element) e;
 
+      LastSubWindow :- none;
       e :- children.first_element;
       while e =/= none do begin
-         w := max(w, e qua XWindow.max_x);
-         h := max(h, e qua XWindow.max_y);
+         e qua SubWindow.Replace;
          e :- children.next_element;
       end;
-      SetSizeToSubwindowSize :- SetSize(w + subwindow_spacing,
-                                        h + subwindow_spacing);
+   end;
+
+   ! The size that holds all subwindows, found again after placing them
+     for it until it no longer changes;
+   ref(XWindow) procedure SetSizeToSubwindowSize;
+   begin
+      integer w, h, rounds;
+      ref(element) e;
+
+      for rounds := 1 step 1 until 8 do begin
+         w := h := 0;
+         e :- children.first_element;
+         while e =/= none do begin
+            if not (e in PopupWindow) then begin
+               w := max(w, e qua XWindow.max_x);
+               h := max(h, e qua XWindow.max_y);
+            end;
+            e :- children.next_element;
+         end;
+         if w + subwindow_spacing = width and h + subwindow_spacing = height
+         then
+            go to fitted;
+         SetSize(w + subwindow_spacing, h + subwindow_spacing);
+         ReplaceSubWindows;
+      end;
+   fitted:
+      SetSizeToSubwindowSize :- this XWindow;
    end;
 
    ref(XWindow) procedure Show;
@@ -509,7 +659,88 @@ begin
       PointerInside := 0 <= px and px < width and 0 <= py and py < height;
    end;
 
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
+   ! Headings, labels and the contents of subwindows;
+
+   ref(XWindow) procedure SetHeading(heading); text heading;
+   begin
+      heading_text :- heading;
+      if mapped then
+         sw_decorate;
+      SetHeading :- this XWindow;
+   end;
+
+   ref(XWindow) procedure SetLabel(a_label); text a_label;
+      SetLabel :- this XWindow;
+
+   ref(XWindow) procedure SetMaxChars(c); integer c;
+      SetMaxChars :- this XWindow;
+
+   ref(XWindow) procedure SetLines(lines); integer lines;
+      SetLines :- this XWindow;
+
+   ! The rest apply to all subwindows;
+   ref(XWindow) procedure MakeEmpty;
+   begin
+      ref(element) e;
+
+      e :- children.first_element;
+      while e =/= none do begin
+         e qua XWindow.MakeEmpty;
+         e :- children.next_element;
+      end;
+      MakeEmpty :- this XWindow;
+   end;
+
+   ref(XWindow) procedure AllowInput;
+   begin
+      ref(element) e;
+
+      e :- children.first_element;
+      while e =/= none do begin
+         e qua XWindow.AllowInput;
+         e :- children.next_element;
+      end;
+      AllowInput :- this XWindow;
+   end;
+
+   ref(XWindow) procedure DisallowInput;
+   begin
+      ref(element) e;
+
+      e :- children.first_element;
+      while e =/= none do begin
+         e qua XWindow.DisallowInput;
+         e :- children.next_element;
+      end;
+      DisallowInput :- this XWindow;
+   end;
+
+   ref(XWindow) procedure AllowChoice;
+   begin
+      ref(element) e;
+
+      e :- children.first_element;
+      while e =/= none do begin
+         e qua XWindow.AllowChoice;
+         e :- children.next_element;
+      end;
+      AllowChoice :- this XWindow;
+   end;
+
+   ref(XWindow) procedure DisallowChoice;
+   begin
+      ref(element) e;
+
+      e :- children.first_element;
+      while e =/= none do begin
+         e qua XWindow.DisallowChoice;
+         e :- children.next_element;
+      end;
+      DisallowChoice :- this XWindow;
+   end;
+
+   ! ------------------------------------------------------------------;
    ! Colours;
 
    ! The colour of a name, #RRGGBB or gray0 to gray100;
@@ -562,12 +793,25 @@ begin
    boolean procedure IsFancy;
       IsFancy := fancy;
 
-   ! ------------------------------------------------------------------
+   ref(XWindow) procedure SettNorskTekst;
+   begin
+      norsk_tekst := true;
+      SettNorskTekst :- this XWindow;
+   end;
+
+   ref(XWindow) procedure SetEnglishText;
+   begin
+      norsk_tekst := false;
+      SetEnglishText :- this XWindow;
+   end;
+
+   ! ------------------------------------------------------------------;
    ! Drawing;
 
    ref(XWindow) procedure Clear;
    begin
       SwClear(sw_id, 0, 0, 0, 0);
+      sw_decorate;
       Clear :- this XWindow;
    end;
 
@@ -613,7 +857,7 @@ begin
    end;
 
    ! The arc of the ellipse inscribed in (x1, y1) - (x2, y2) from ang1
-   ! through ang2 degrees, counter-clockwise from three o'clock;
+     through ang2 degrees, counter-clockwise from three o'clock;
    ref(XWindow) procedure DrawArc(x1, y1, x2, y2, ang1, ang2);
       integer x1, y1, x2, y2; real ang1, ang2;
    begin
@@ -706,7 +950,7 @@ begin
    end;
 
    ! Text placed relative to (x, y) by hpos (LeftPos, CenterPos or
-   ! RightPos) and vpos (TopPos, CenterPos or BottomPos);
+     RightPos) and vpos (TopPos, CenterPos or BottomPos);
    ref(XWindow) procedure DrawTextPos(x, y, t, hpos, vpos);
       integer x, y, hpos, vpos; text t;
       DrawTextPos :- DrawText(
@@ -723,13 +967,13 @@ begin
       DrawCenterText :- DrawText((width - width_of_text(t)) // 2,
          (height + head_height + font_ascent - font_descent) // 2, t);
 
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
    ! Fonts;
 
    text procedure DefaultFont;
       DefaultFont :- "sans";
 
-   integer procedure default_font_points; default_font_points := 11;
+   integer procedure default_font_points; default_font_points := 10;
 
    procedure sw_use_font(f, fontname); integer f; text fontname;
    begin
@@ -745,7 +989,7 @@ begin
    end;
 
    ! A typeface (helvetica, times, courier, sans, serif, monospace or an
-   ! installed family) in a size in points;
+     installed family) in a size in points;
    ref(XWindow) procedure SetTypeFace(typeface, size, bold, slanted);
       text typeface; integer size; boolean bold, slanted;
    begin
@@ -774,8 +1018,8 @@ begin
    integer procedure width_of_text(t); text t;
       width_of_text := SwTextWidth(sw_font_id, t, t.length);
 
-   ! ------------------------------------------------------------------
-   ! Subwindows;
+   ! ------------------------------------------------------------------;
+   ! Making subwindows;
 
    ref(Button) procedure MakeButton(heading); text heading;
    begin
@@ -789,6 +1033,77 @@ begin
 
    ref(Button) procedure MakeFancyButton(heading); text heading;
       MakeFancyButton :- MakeButton(heading);
+
+   procedure sw_place_new(w); ref(XWindow) w;
+   begin
+      w.PlaceAfter(LastSubWindow);
+      w.Show;
+   end;
+
+   ref(TextItemWindow) procedure MakeTextItemWindow;
+   begin
+      ref(TextItemWindow) w;
+
+      w :- new TextItemWindow(this XWindow);
+      sw_place_new(w);
+      MakeTextItemWindow :- w;
+   end;
+
+   ref(IntItemWindow) procedure MakeIntItemWindow;
+   begin
+      ref(IntItemWindow) w;
+
+      w :- new IntItemWindow(this XWindow);
+      sw_place_new(w);
+      MakeIntItemWindow :- w;
+   end;
+
+   ref(RealItemWindow) procedure MakeRealItemWindow;
+   begin
+      ref(RealItemWindow) w;
+
+      w :- new RealItemWindow(this XWindow);
+      sw_place_new(w);
+      MakeRealItemWindow :- w;
+   end;
+
+   ref(CharItemWindow) procedure MakeCharItemWindow;
+   begin
+      ref(CharItemWindow) w;
+
+      w :- new CharItemWindow(this XWindow);
+      sw_place_new(w);
+      MakeCharItemWindow :- w;
+   end;
+
+   ref(BoolItemWindow) procedure MakeBoolItemWindow;
+   begin
+      ref(BoolItemWindow) w;
+
+      w :- new BoolItemWindow(this XWindow);
+      sw_place_new(w);
+      MakeBoolItemWindow :- w;
+   end;
+
+   ! A prompt window, hidden until it asks for something;
+   ref(PromptWindow) procedure MakePromptWindow;
+      MakePromptWindow :- new PromptWindow(this XWindow);
+
+   ! A scroll window filling the window below the last subwindow;
+   ref(ScrollWindow) procedure MakeScrollWindow;
+   begin
+      ref(ScrollWindow) w;
+      integer top;
+
+      top := if LastSubWindow == none then head_height
+             else LastSubWindow.max_y;
+      w :- new ScrollWindow(this XWindow);
+      w.SetSize(max(120, width - 2 * subwindow_spacing),
+                max(60, height - top - 2 * subwindow_spacing));
+      w.PlaceLeftBelow(LastSubWindow);
+      w.Show;
+      MakeScrollWindow :- w;
+   end;
 
    procedure AllowButtonsInWindow;
    begin
@@ -814,15 +1129,7 @@ begin
       end;
    end;
 
-   procedure MakeEmpty;
-   begin
-      while children.size > 0 do
-         children.element_number(1) qua XWindow.Destroy;
-      LastSubWindow :- none;
-      Clear;
-   end;
-
-   ! ------------------------------------------------------------------
+   ! ------------------------------------------------------------------;
    ! Other;
 
    procedure sleepus(microseconds); integer microseconds;
@@ -850,8 +1157,17 @@ end;
 
 XWindow class MainWindow(window_name); text window_name;
 begin
+   ref(XWindow) focus_window;
+
    text procedure window_kind;
       window_kind :- "MainWindow " & window_name;
+
+   ref(XWindow) procedure SetHeading(heading); text heading;
+   begin
+      window_name :- heading;
+      SwSetTitle(sw_id, heading, heading.length);
+      SetHeading :- this XWindow;
+   end;
 
    current_border_width := 0;
    sw_create(0, window_name);
@@ -864,49 +1180,223 @@ end;
 
 XWindow class SubWindow(parent); ref(XWindow) parent;
 begin
+   ! How the window was placed, to place it again when its parent changes;
+   integer placed, placedat_x, placedat_y;
+   ref(XWindow) preceding_window;
+   integer PlacedUpLeft = 1, PlacedUpRight = 2, PlacedDownLeft = 3,
+       PlacedDownRight = 4, PlacedAfter = 5, PlacedBefore = 6,
+       PlacedLeftBelow = 7, PlacedRightBelow = 8, PlacedBelow = 9,
+       PlacedAbove = 10, PlacedRightof = 11, PlacedLeftof = 12,
+       PlacedCentered = 13, PlacedWithCenter = 14, PlacedAt = -1;
+
    text procedure window_kind;
       window_kind :- "SubWindow";
+
+   ref(XWindow) procedure TopWindow;
+      TopWindow :- parent.TopWindow;
 
    integer procedure sw_gap;
       sw_gap := parent.SubwindowSpacing;
 
+   integer procedure sw_outer_width; sw_outer_width := max_x - min_x;
+   integer procedure sw_outer_height; sw_outer_height := max_y - min_y;
+
+   ! (minx, miny) is the top left corner of the label, if there is one;
+   ref(XWindow) procedure PlaceAt(minx, miny); integer minx, miny;
+   begin
+      if current_label =/= notext and mapped then
+         parent.ClearRectangle(min_x, min_y, label_width, sw_outer_height);
+      current_minx := minx + label_width;
+      current_miny := miny;
+      sw_apply_geometry;
+      if current_label =/= notext and mapped then
+         parent.sw_draw_label(this XWindow);
+      placed := PlacedAt;
+      placedat_x := minx;
+      placedat_y := miny;
+      PlaceAt :- this XWindow;
+   end;
+
+   procedure sw_placed(how, wnd); integer how; ref(XWindow) wnd;
+   begin
+      placed := how;
+      preceding_window :- wnd;
+   end;
+
+   procedure Replace;
+      if placed = PlacedUpLeft then PlaceUpLeft
+      else if placed = PlacedUpRight then PlaceUpRight
+      else if placed = PlacedDownLeft then PlaceDownLeft
+      else if placed = PlacedDownRight then PlaceDownRight
+      else if placed = PlacedCentered then PlaceCentered
+      else if placed = PlacedAfter then PlaceAfter(preceding_window)
+      else if placed = PlacedBefore then PlaceBefore(preceding_window)
+      else if placed = PlacedLeftBelow then PlaceLeftBelow(preceding_window)
+      else if placed = PlacedRightBelow then PlaceRightBelow(preceding_window)
+      else if placed = PlacedBelow then PlaceBelow(preceding_window)
+      else if placed = PlacedAbove then PlaceAbove(preceding_window)
+      else if placed = PlacedRightof then PlaceRightof(preceding_window)
+      else if placed = PlacedLeftof then PlaceLeftof(preceding_window)
+      else if placed = PlacedWithCenter then
+         PlaceWithCenterIn(placedat_x, placedat_y)
+      else if placed = PlacedAt then
+         PlaceAt(placedat_x, placedat_y);
+
    ref(XWindow) procedure PlaceUpLeft;
-      PlaceUpLeft :- PlaceAt(sw_gap, sw_gap + parent.head_height);
+   begin
+      PlaceAt(sw_gap, sw_gap + parent.head_height);
+      sw_placed(PlacedUpLeft, none);
+      PlaceUpLeft :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceUpRight;
+   begin
+      PlaceAt(parent.width - sw_gap - sw_outer_width,
+              sw_gap + parent.head_height);
+      sw_placed(PlacedUpRight, none);
+      PlaceUpRight :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceDownLeft;
+   begin
+      PlaceAt(sw_gap, parent.height - sw_gap - sw_outer_height);
+      sw_placed(PlacedDownLeft, none);
+      PlaceDownLeft :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceDownRight;
+   begin
+      PlaceAt(parent.width - sw_gap - sw_outer_width,
+              parent.height - sw_gap - sw_outer_height);
+      sw_placed(PlacedDownRight, none);
+      PlaceDownRight :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceCentered;
+   begin
+      PlaceAt((parent.width - sw_outer_width) // 2,
+              (parent.height - sw_outer_height + parent.head_height) // 2);
+      sw_placed(PlacedCentered, none);
+      PlaceCentered :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceWithCenterIn(x, y); integer x, y;
+   begin
+      PlaceAt(x - sw_outer_width // 2, y - sw_outer_height // 2);
+      sw_placed(PlacedWithCenter, none);
+      placedat_x := x;
+      placedat_y := y;
+      PlaceWithCenterIn :- this XWindow;
+   end;
 
    ref(XWindow) procedure PlaceLeftBelow(wnd); ref(XWindow) wnd;
-      PlaceLeftBelow :- if wnd == none then PlaceUpLeft
-                        else PlaceAt(sw_gap, wnd.max_y + sw_gap);
+   begin
+      if wnd == none then
+         PlaceUpLeft
+      else
+         PlaceAt(sw_gap, wnd.max_y + sw_gap);
+      sw_placed(PlacedLeftBelow, wnd);
+      PlaceLeftBelow :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceRightBelow(wnd); ref(XWindow) wnd;
+   begin
+      PlaceAt(parent.width - sw_gap - sw_outer_width,
+              (if wnd == none then parent.head_height else wnd.max_y)
+              + sw_gap);
+      sw_placed(PlacedRightBelow, wnd);
+      PlaceRightBelow :- this XWindow;
+   end;
 
    ref(XWindow) procedure PlaceBelow(wnd); ref(XWindow) wnd;
-      PlaceBelow :- if wnd == none then PlaceUpLeft
-                    else PlaceAt(wnd.min_x, wnd.max_y + sw_gap);
+   begin
+      if wnd == none then
+         PlaceUpLeft
+      else
+         PlaceAt(wnd.min_x, wnd.max_y + sw_gap);
+      sw_placed(PlacedBelow, wnd);
+      PlaceBelow :- this XWindow;
+   end;
 
    ref(XWindow) procedure PlaceAbove(wnd); ref(XWindow) wnd;
-      PlaceAbove :- PlaceAt(wnd.min_x, wnd.min_y - sw_gap - max_y + min_y);
+   begin
+      if wnd == none then
+         PlaceUpLeft
+      else
+         PlaceAt(wnd.min_x, wnd.min_y - sw_gap - sw_outer_height);
+      sw_placed(PlacedAbove, wnd);
+      PlaceAbove :- this XWindow;
+   end;
 
    ref(XWindow) procedure PlaceRightof(wnd); ref(XWindow) wnd;
-      PlaceRightof :- if wnd == none then PlaceUpLeft
-                      else PlaceAt(wnd.max_x + sw_gap, wnd.min_y);
+   begin
+      if wnd == none then
+         PlaceUpLeft
+      else
+         PlaceAt(wnd.max_x + sw_gap, wnd.min_y);
+      sw_placed(PlacedRightof, wnd);
+      PlaceRightof :- this XWindow;
+   end;
 
    ref(XWindow) procedure PlaceLeftof(wnd); ref(XWindow) wnd;
-      PlaceLeftof :- PlaceAt(wnd.min_x - sw_gap - max_x + min_x, wnd.min_y);
+   begin
+      if wnd == none then
+         PlaceUpRight
+      else
+         PlaceAt(wnd.min_x - sw_gap - sw_outer_width, wnd.min_y);
+      sw_placed(PlacedLeftof, wnd);
+      PlaceLeftof :- this XWindow;
+   end;
+
+   ref(XWindow) procedure PlaceBefore(wnd); ref(XWindow) wnd;
+   begin
+      PlaceLeftof(wnd);
+      sw_placed(PlacedBefore, wnd);
+      PlaceBefore :- this XWindow;
+   end;
 
    ! To the right of wnd if there is room, else at the left below it;
    ref(XWindow) procedure PlaceAfter(wnd); ref(XWindow) wnd;
    begin
       if wnd == none then
          PlaceUpLeft
-      else if wnd.max_x + sw_gap + (max_x - min_x) + sw_gap > parent.width then
+      else if wnd.max_x + sw_gap + sw_outer_width + sw_gap > parent.width then
          PlaceLeftBelow(wnd)
       else
          PlaceRightof(wnd);
-      parent.LastSubWindow :- this XWindow;
+      sw_placed(PlacedAfter, wnd);
+      if not (this SubWindow in PopupWindow) then
+         parent.LastSubWindow :- this XWindow;
       PlaceAfter :- this XWindow;
    end;
 
-   ref(XWindow) procedure PlaceCentered;
-      PlaceCentered :- PlaceAt((parent.width - max_x + min_x) // 2,
-                               (parent.height - max_y + min_y) // 2);
+   ! A label drawn to the left of the window, in the parent;
+   ref(XWindow) procedure SetLabel(a_label); text a_label;
+   begin
+      integer x, y;
+
+      x := min_x;
+      y := min_y;
+      if current_label =/= notext and mapped then
+         parent.ClearRectangle(min_x, min_y, label_width, sw_outer_height);
+      current_label :- a_label;
+      label_width := if a_label == notext then 0
+                     else parent.width_of_text(a_label) + sw_gap;
+      if placed = PlacedAt or placed = 0 then
+         PlaceAt(x, y)
+      else
+         Replace;
+      SetLabel :- this XWindow;
+   end;
+
+   ref(XWindow) procedure Show;
+   begin
+      mapped := true;
+      SwShow(sw_id);
+      if current_label =/= notext then
+         parent.sw_draw_label(this XWindow);
+      Show :- this XWindow;
+   end;
 
    procedure Destroy;
       if not destroyed then begin
@@ -932,7 +1422,9 @@ begin
    if parent.BGColor =/= notext then
       SetBackground(parent.BGColor);
    sw_use_font(parent.sw_font_id, parent.current_font_name);
+   sw_fg := parent.sw_fg;
    subwindow_spacing := parent.SubwindowSpacing;
+   norsk_tekst := parent.norsk_tekst;
 end;
 
 % -------------------------------------------------------------------------
@@ -951,7 +1443,7 @@ begin
                          else heading;
 
    procedure Resize;
-      SetSize(width_of_text(heading_and_key) + 2 * width_of_text(" ") + 16,
+      SetSize(width_of_text(heading_and_key) + 2 * width_of_text(" ") + 6,
               font_height + 14);
 
    procedure Refresh;
@@ -962,7 +1454,7 @@ begin
               else if hovering and allowed then sw_theme_hover
               else sw_theme_face;
       SwBackground(sw_id, parent.sw_bg);
-      Clear;
+      SwClear(sw_id, 0, 0, 0, 0);
       SwRoundRect(sw_id, 0, 0, width, height, 6, sw_theme_border, 1, 1,
                   sw_draw);
       SwRoundRect(sw_id, 1, 1, width - 2, height - 2, 5, face, 1, 1, sw_draw);
@@ -1059,12 +1551,27 @@ begin
       SetInactive :- this Button;
    end;
 
-   ref(Button) procedure SetHeading(h); text h;
+   ! Marks the button active and disallows the buttons of its window;
+   ref(Button) procedure SetActiveDisallow;
+   begin
+      SetActive;
+      parent.DisallowButtonsInWindow;
+      SetActiveDisallow :- this Button;
+   end;
+
+   ref(Button) procedure SetInactiveAllow;
+   begin
+      parent.AllowButtonsInWindow;
+      SetInactive;
+      SetInactiveAllow :- this Button;
+   end;
+
+   ref(XWindow) procedure SetHeading(h); text h;
    begin
       heading :- h;
       Resize;
       Refresh;
-      SetHeading :- this Button;
+      SetHeading :- this XWindow;
    end;
 
    ref(Button) procedure SetShortcut(k); character k;
@@ -1080,4 +1587,832 @@ begin
    enter_and_leave_sensitize;
    button_sensitize;
    Resize;
+end;
+
+% -------------------------------------------------------------------------
+% Input
+
+! A one-line field for typing text;
+SubWindow class InputWindow;
+   virtual:
+      procedure char_ok is boolean procedure char_ok(c); character c;;
+begin
+   text current_text;
+   integer cursor_pos, max_chars;
+   boolean input_allowed, focused, give_echo;
+
+   text procedure window_kind;
+      window_kind :- "InputWindow";
+
+   boolean procedure char_ok(c); character c;
+      char_ok := rank(c) >= 32 and rank(c) <> 127;
+
+   text procedure sw_shown;
+   begin
+      text t;
+
+      if give_echo or current_text == notext then
+         sw_shown :- current_text
+      else begin
+         t :- blanks(current_text.length);
+         while t.more do
+            t.putchar('*');
+         sw_shown :- t;
+      end;
+   end;
+
+   procedure Refresh;
+   begin
+      integer b, cx, shift, baseline;
+      text shown;
+
+      b := if focused then 2 else 1;
+      SwBackground(sw_id, parent.sw_bg);
+      SwClear(sw_id, 0, 0, 0, 0);
+      SwRoundRect(sw_id, 0, 0, width, height, 5,
+                  if focused then sw_theme_accent else sw_theme_border,
+                  1, 1, sw_draw);
+      SwRoundRect(sw_id, b, b, width - 2 * b, height - 2 * b, 5 - b,
+                  if input_allowed then sw_theme_field else sw_theme_readonly,
+                  1, 1, sw_draw);
+      shown :- sw_shown;
+      cx := if cursor_pos = 0 then 0
+            else width_of_text(shown.sub(1, cursor_pos));
+      shift := max(0, cx - (width - 16));
+      baseline := (height + font_ascent - font_descent) // 2;
+      SwText(sw_id, 8 - shift, baseline, shown, shown.length, sw_font_id,
+             sw_theme_text, sw_draw);
+      if focused and input_allowed then
+         SwRect(sw_id, 8 - shift + cx, baseline - font_ascent, 2,
+                font_ascent + font_descent, sw_theme_accent, 1, 1, sw_draw);
+   end;
+
+   ! Takes the keyboard focus from the window that has it;
+   procedure TakeFocus;
+   begin
+      ref(XWindow) top;
+
+      top :- TopWindow;
+      inspect top when MainWindow do begin
+         if focus_window =/= none and focus_window =/= this InputWindow then
+            inspect focus_window when InputWindow do begin
+               focused := false;
+               Refresh;
+            end;
+         focus_window :- this InputWindow;
+      end;
+      focused := true;
+      SwFocus(sw_id);
+      Refresh;
+   end;
+
+   procedure ReleaseFocus;
+      if focused then begin
+         ref(XWindow) top;
+
+         focused := false;
+         SwFocus(0);
+         top :- TopWindow;
+         inspect top when MainWindow do
+            if focus_window == this InputWindow then
+               focus_window :- none;
+         Refresh;
+      end;
+
+   ref(XWindow) procedure PlacePointerRight;
+   begin
+      cursor_pos := current_text.length;
+      if input_allowed then
+         TakeFocus;
+      PlacePointerRight :- this XWindow;
+   end;
+
+   procedure handle_button_down(b); integer b;
+      if input_allowed then begin
+         integer px;
+         text shown;
+
+         shown :- sw_shown;
+         cursor_pos := 0;
+         px := sw_press_x - 8;
+         while cursor_pos < shown.length and then
+             width_of_text(shown.sub(1, cursor_pos))
+             + width_of_char(shown.sub(cursor_pos + 1, 1).getchar) // 2 < px do
+            cursor_pos := cursor_pos + 1;
+         TakeFocus;
+      end;
+
+   procedure sw_set_text(t, pos); text t; integer pos;
+   begin
+      current_text :- t;
+      cursor_pos := max(0, min(pos, current_text.length));
+      Refresh;
+   end;
+
+   procedure handle_key_down(k); character k;
+      if input_allowed then begin
+         if rank(k) = 8 then begin
+            if cursor_pos > 0 then
+               sw_set_text(textstart(current_text, cursor_pos)
+                           & textend(current_text, cursor_pos + 1),
+                           cursor_pos - 1);
+         end
+         else if rank(k) = 127 then begin
+            if cursor_pos < current_text.length then
+               sw_set_text(textstart(current_text, cursor_pos + 1)
+                           & textend(current_text, cursor_pos + 2),
+                           cursor_pos);
+         end
+         else if rank(k) = 9 then
+            sw_next_field
+         else if char_ok(k) and current_text.length < max_chars then
+            sw_set_text(copy(textstart(current_text, cursor_pos + 1)
+                             & char_as_text(k)
+                             & textend(current_text, cursor_pos + 1)),
+                        cursor_pos + 1);
+      end;
+
+   procedure handle_left_arrow;
+      sw_set_text(current_text, cursor_pos - 1);
+
+   procedure handle_right_arrow;
+      sw_set_text(current_text, cursor_pos + 1);
+
+   procedure handle_special_key_down(key_sym); integer key_sym;
+      if key_sym = 16RFF50 then
+         sw_set_text(current_text, 0)
+      else if key_sym = 16RFF57 then
+         sw_set_text(current_text, current_text.length);
+
+   procedure handle_return;
+      parent.InputInSubwindow(this InputWindow);
+
+   ! Gives the focus to the next field of the parent that takes input;
+   procedure sw_next_field;
+   begin
+      ref(element) e;
+      boolean passed;
+
+      e :- parent.children.first_element;
+      while e =/= none do begin
+         if passed and e in InputWindow then begin
+            if e qua InputWindow.input_allowed then begin
+               e qua InputWindow.PlacePointerRight;
+               go to found;
+            end;
+         end;
+         if e == this InputWindow then
+            passed := true;
+         e :- parent.children.next_element;
+      end;
+      e :- parent.children.first_element;
+      while e =/= none do begin
+         if e in InputWindow then begin
+            if e qua InputWindow.input_allowed then begin
+               e qua InputWindow.PlacePointerRight;
+               go to found;
+            end;
+         end;
+         e :- parent.children.next_element;
+      end;
+   found:
+   end;
+
+   ref(XWindow) procedure AllowInput;
+   begin
+      input_allowed := true;
+      Refresh;
+      AllowInput :- this XWindow;
+   end;
+
+   ref(XWindow) procedure DisallowInput;
+   begin
+      input_allowed := false;
+      ReleaseFocus;
+      Refresh;
+      DisallowInput :- this XWindow;
+   end;
+
+   ref(XWindow) procedure MakeEmpty;
+   begin
+      sw_set_text(notext, 0);
+      MakeEmpty :- this XWindow;
+   end;
+
+   ! Room for c characters;
+   ref(XWindow) procedure SetMaxChars(c); integer c;
+   begin
+      max_chars := max(1, c);
+      SetSize(max_chars * width_of_char('0') + 18, font_height + 12);
+      SetMaxChars :- this XWindow;
+   end;
+
+   ref(XWindow) procedure NoEcho;
+   begin
+      give_echo := false;
+      Refresh;
+      NoEcho :- this XWindow;
+   end;
+
+   ref(XWindow) procedure Echo;
+   begin
+      give_echo := true;
+      Refresh;
+      Echo :- this XWindow;
+   end;
+
+   give_echo := true;
+   button_sensitize;
+   key_sensitize;
+   SetMaxChars(20);
+end;
+
+InputWindow class ItemWindow;
+begin
+   text procedure window_kind;
+      window_kind :- "ItemWindow";
+
+   text procedure get;
+      get :- copy(current_text);
+
+   ref(ItemWindow) procedure put(t); text t;
+   begin
+      sw_set_text(copy(t), t.length);
+      put :- this ItemWindow;
+   end;
+end;
+
+ItemWindow class TextItemWindow;
+begin
+   text procedure gettext;
+      gettext :- copy(current_text);
+
+   ref(TextItemWindow) procedure puttext(t); text t;
+   begin
+      put(t);
+      puttext :- this TextItemWindow;
+   end;
+end;
+
+ItemWindow class IntItemWindow;
+begin
+   boolean procedure char_ok(c); character c;
+      char_ok := digit(c) or c = '-' or c = '+';
+
+   integer procedure getint;
+      if ok_int(current_text) then
+         getint := current_text.getint;
+
+   ref(IntItemWindow) procedure putint(i); integer i;
+   begin
+      put(int_as_text(i));
+      putint :- this IntItemWindow;
+   end;
+end;
+
+ItemWindow class RealItemWindow;
+begin
+   boolean procedure char_ok(c); character c;
+      char_ok := digit(c) or c = '-' or c = '+' or c = '.' or c = '&'
+                 or c = 'e' or c = 'E';
+
+   real procedure getreal;
+      if ok_real(current_text) then
+         getreal := current_text.getreal;
+
+   ref(RealItemWindow) procedure putreal(r, n); real r; integer n;
+   begin
+      put(real_as_text(r, n));
+      putreal :- this RealItemWindow;
+   end;
+end;
+
+ItemWindow class CharItemWindow;
+begin
+   character procedure getchar;
+      if current_text =/= notext then
+         getchar := current_text.sub(1, 1).getchar;
+
+   ref(CharItemWindow) procedure putchar(c); character c;
+   begin
+      put(char_as_text(c));
+      putchar :- this CharItemWindow;
+   end;
+
+   SetMaxChars(1);
+end;
+
+! A check box: clicking or space toggles it, j, y and t check it, n and f
+  uncheck it;
+ItemWindow class BoolItemWindow;
+begin
+   boolean checked;
+
+   boolean procedure getbool;
+      getbool := checked;
+
+   ref(BoolItemWindow) procedure putbool(b); boolean b;
+   begin
+      checked := b;
+      Refresh;
+      putbool :- this BoolItemWindow;
+   end;
+
+   procedure Refresh;
+   begin
+      integer s, x, y;
+
+      s := height - 6;
+      x := 3;
+      y := 3;
+      SwBackground(sw_id, parent.sw_bg);
+      SwClear(sw_id, 0, 0, 0, 0);
+      if focused then
+         SwRoundRect(sw_id, 0, 0, s + 6, s + 6, 6, sw_theme_accent, 1, 1,
+                     sw_draw);
+      SwRoundRect(sw_id, x, y, s, s, 4,
+                  if checked then sw_theme_accent else sw_theme_border,
+                  1, 1, sw_draw);
+      if checked then begin
+         SwSmoothLine(sw_id, x + s // 4, y + s // 2, x + 2 * s // 5,
+                      y + 3 * s // 4 - 1, 16RFFFFFF, 2, sw_draw);
+         SwSmoothLine(sw_id, x + 2 * s // 5, y + 3 * s // 4 - 1,
+                      x + 3 * s // 4, y + s // 4 + 1, 16RFFFFFF, 2, sw_draw);
+      end
+      else
+         SwRoundRect(sw_id, x + 1, y + 1, s - 2, s - 2, 3,
+                     if input_allowed then sw_theme_field
+                     else sw_theme_readonly, 1, 1, sw_draw);
+   end;
+
+   procedure handle_button_down(b); integer b;
+      if input_allowed then begin
+         checked := not checked;
+         TakeFocus;
+      end;
+
+   procedure handle_key_down(k); character k;
+      if input_allowed then begin
+         if k = ' ' then
+            checked := not checked
+         else if k = 'j' or k = 'J' or k = 'y' or k = 'Y' or k = 't'
+                 or k = 'T' then
+            checked := true
+         else if k = 'n' or k = 'N' or k = 'f' or k = 'F' then
+            checked := false
+         else if rank(k) = 9 then
+            sw_next_field;
+         Refresh;
+      end;
+
+   ref(XWindow) procedure MakeEmpty;
+   begin
+      checked := false;
+      Refresh;
+      MakeEmpty :- this XWindow;
+   end;
+
+   ref(XWindow) procedure SetMaxChars(c); integer c;
+   begin
+      SetSize(font_height + 12, font_height + 12);
+      SetMaxChars :- this XWindow;
+   end;
+
+   SetMaxChars(1);
+end;
+
+% -------------------------------------------------------------------------
+% Prompting in a window
+
+SubWindow class PopupWindow;
+begin
+   text procedure window_kind;
+      window_kind :- "PopupWindow";
+end;
+
+! A panel over its window that asks for a value;
+PopupWindow class PromptWindow;
+begin
+   ref(TextItemWindow) field;
+   ref(Button) ok_button;
+   text prompt_text, error_text;
+   boolean answered;
+
+   text procedure window_kind;
+      window_kind :- "PromptWindow";
+
+   procedure Refresh;
+   begin
+      SwBackground(sw_id, parent.sw_bg);
+      SwClear(sw_id, 0, 0, 0, 0);
+      SwRoundRect(sw_id, 0, 0, width, height, 8, sw_theme_border, 1, 1,
+                  sw_draw);
+      SwRoundRect(sw_id, 1, 1, width - 2, height - 2, 7, sw_theme_bg, 1, 1,
+                  sw_draw);
+      SwText(sw_id, 14, 12 + font_ascent, prompt_text, prompt_text.length,
+             sw_font_id, sw_theme_text, sw_draw);
+      if error_text =/= notext then
+         SwText(sw_id, 14, field.max_y + 8 + font_ascent, error_text,
+                error_text.length, sw_font_id, sw_theme_error, sw_draw);
+   end;
+
+   procedure InputInSubwindow(sw); ref(SubWindow) sw;
+      answered := true;
+
+   procedure ClickInButton(b); ref(Button) b;
+      answered := true;
+
+   ! Shows the prompt and handles events until an answer is given;
+   text procedure ask_for_text(prompt); text prompt;
+   begin
+      integer w;
+
+      prompt_text :- prompt;
+      w := min(max(width_of_text(prompt) + 28, 360),
+               parent.width - 2 * sw_gap);
+      field.PlaceAt(14, 20 + font_height);
+      field.SetSize(w - 28 - ok_button.width - 8, field.height);
+      ok_button.PlaceRightof(field);
+      SetSize(w, field.max_y + 16 + (if error_text == notext then 0
+                                     else font_height + 4));
+      PlaceCentered;
+      Raise;
+      Show;
+      Refresh;
+      field.MakeEmpty;
+      field.AllowInput;
+      field.PlacePointerRight;
+      answered := false;
+      while not answered and not destroyed do
+         handle_event;
+      field.DisallowInput;
+      Hide;
+      ask_for_text :- copy(field.gettext.strip);
+   end;
+
+   text procedure sw_ask_until(prompt, kind); text prompt; integer kind;
+   begin
+      text answer;
+
+      error_text :- notext;
+   again:
+      answer :- ask_for_text(prompt);
+      if kind = 1 and not ok_int(answer) or kind = 2 and not ok_real(answer)
+      then begin
+         error_text :- if kind = 1 then
+                          (if norsk_tekst then "Ikke et heltall: " & answer
+                           else "Not an integer: " & answer)
+                       else
+                          (if norsk_tekst then "Ikke et tall: " & answer
+                           else "Not a number: " & answer);
+         go to again;
+      end;
+      error_text :- notext;
+      sw_ask_until :- answer;
+   end;
+
+   integer procedure ask_for_int(prompt); text prompt;
+      ask_for_int := sw_ask_until(prompt, 1).getint;
+
+   real procedure ask_for_real(prompt); text prompt;
+      ask_for_real := sw_ask_until(prompt, 2).getreal;
+
+   character procedure ask_for_char(prompt); text prompt;
+   begin
+      text answer;
+
+      answer :- ask_for_text(prompt);
+      if answer =/= notext then
+         ask_for_char := answer.sub(1, 1).getchar;
+   end;
+
+   ! False only for an answer starting with n or N;
+   boolean procedure ask_for_Bool(prompt); text prompt;
+   begin
+      character c;
+
+      c := ask_for_char(prompt);
+      ask_for_Bool := c <> 'n' and c <> 'N';
+   end;
+
+   integer procedure be_om_int(prompt); text prompt;
+      be_om_int := ask_for_int(prompt);
+   real procedure be_om_real(prompt); text prompt;
+      be_om_real := ask_for_real(prompt);
+   character procedure be_om_char(prompt); text prompt;
+      be_om_char := ask_for_char(prompt);
+   boolean procedure be_om_Bool(prompt); text prompt;
+      be_om_Bool := ask_for_Bool(prompt);
+   text procedure be_om_text(prompt); text prompt;
+      be_om_text :- ask_for_text(prompt);
+
+   field :- new TextItemWindow(this PromptWindow);
+   field.SetMaxChars(200);
+   field.Show;
+   ok_button :- new Button(this PromptWindow, "OK");
+   ok_button.Show;
+   Hide;
+end;
+
+% -------------------------------------------------------------------------
+% Text output
+
+class sw_lines(n); integer n;
+begin
+   text array a(1:n);
+end;
+
+! Lines of text, scrolled with the mouse wheel and the scroll bar, and
+  written like a printer: outtext, outint, outfix, setpos, outimage;
+SubWindow class ScrollWindow;
+begin
+   ref(sw_lines) store;
+   integer nlines, top_line, visible_lines, chosen_line, mono_font;
+   boolean choice_allowed;
+   text current_line;
+   integer line_pos;
+
+   text procedure window_kind;
+      window_kind :- "ScrollWindow";
+
+   integer procedure line_height;
+      line_height := SwFontAscent(mono_font) + SwFontDescent(mono_font) + 2;
+
+   integer procedure sw_first_y;
+      sw_first_y := head_height + 4;
+
+   procedure sw_count_visible;
+      visible_lines := max(1, (height - sw_first_y - 4) // line_height);
+
+   procedure sw_add(t); text t;
+   begin
+      if store == none then
+         store :- new sw_lines(64)
+      else if nlines = store.n then begin
+         integer i;
+         ref(sw_lines) bigger;
+
+         bigger :- new sw_lines(2 * store.n);
+         for i := 1 step 1 until nlines do
+            bigger.a(i) :- store.a(i);
+         store :- bigger;
+      end;
+      nlines := nlines + 1;
+      store.a(nlines) :- copy(t);
+      sw_count_visible;
+      if nlines > top_line + visible_lines then
+         top_line := nlines - visible_lines;
+      if mapped then
+         Refresh;
+   end;
+
+   text procedure line(i); integer i;
+      if 1 <= i and i <= nlines then
+         line :- store.a(i);
+
+   procedure Refresh;
+   begin
+      integer i, y, bar_h, bar_y;
+
+      Clear;
+      sw_count_visible;
+      y := sw_first_y;
+      for i := top_line + 1 step 1 until min(nlines, top_line + visible_lines)
+      do begin
+         text t;
+
+         t :- line(i);
+         if i = chosen_line then
+            SwRect(sw_id, 2, y, width - 4, line_height, 16RC6DDF7, 1, 1,
+                   sw_draw);
+         SwText(sw_id, 6, y + SwFontAscent(mono_font) + 1, t, t.length,
+                mono_font, sw_theme_text, sw_draw);
+         y := y + line_height;
+      end;
+      if nlines > visible_lines then begin
+         bar_h := max(16, (height - 4) * visible_lines // nlines);
+         bar_y := 2 + (height - 4 - bar_h) * top_line
+                  // (nlines - visible_lines);
+         SwRoundRect(sw_id, width - 8, bar_y, 5, bar_h, 2, sw_theme_dim, 1,
+                     1, sw_draw);
+      end;
+   end;
+
+   procedure sw_scroll(n); integer n;
+   begin
+      top_line := max(0, min(top_line + n, nlines - visible_lines));
+      Refresh;
+   end;
+
+   procedure handle_button_down(b); integer b;
+      if b = 4 then
+         sw_scroll(-3)
+      else if b = 5 then
+         sw_scroll(3)
+      else if nlines > visible_lines and sw_press_x >= width - 12 then
+         sw_scroll(if sw_press_y < height // 2 then - visible_lines
+                   else visible_lines);
+
+   procedure handle_button_click(b); integer b;
+      if b = 1 and choice_allowed and sw_press_x < width - 12 then begin
+         integer i;
+
+         i := top_line + 1 + (sw_press_y - sw_first_y) // line_height;
+         if 1 <= i and i <= nlines then begin
+            chosen_line := i;
+            Refresh;
+            parent.LineChoice(line(i));
+            parent.LineChoiceIn(line(i), i, this ScrollWindow);
+         end;
+      end;
+
+   ref(XWindow) procedure AllowChoice;
+   begin
+      choice_allowed := true;
+      AllowChoice :- this XWindow;
+   end;
+
+   ref(XWindow) procedure DisallowChoice;
+   begin
+      choice_allowed := false;
+      chosen_line := 0;
+      Refresh;
+      DisallowChoice :- this XWindow;
+   end;
+
+   ref(XWindow) procedure SetLines(lines); integer lines;
+      SetLines :- SetSize(width, sw_first_y + lines * line_height + 4);
+
+   ref(XWindow) procedure MakeEmpty;
+   begin
+      nlines := top_line := chosen_line := 0;
+      current_line :- notext;
+      line_pos := 0;
+      Refresh;
+      MakeEmpty :- this XWindow;
+   end;
+
+   ! Writing like a printer;
+   procedure outtext(t); text t;
+   begin
+      current_line :- current_line & t;
+      line_pos := current_line.length;
+   end;
+
+   procedure outchar(c); character c;
+      outtext(char_as_text(c));
+
+   procedure outint(i, w); integer i, w;
+      outtext(int_as_text_fix(i, w));
+
+   procedure outfix(r, n, w); real r; integer n, w;
+      outtext(real_as_text_fix(r, n, w));
+
+   procedure outreal(r, n, w); real r; integer n, w;
+   begin
+      text t;
+
+      t :- blanks(max(w, n + 8));
+      t.putreal(r, n);
+      outtext(if w = 0 then frontstrip(t) else t);
+   end;
+
+   ! Continues the line at position p, counting from 1;
+   procedure setpos(p); integer p;
+      if p - 1 > current_line.length then
+         outtext(blanks(p - 1 - current_line.length))
+      else if p >= 1 then begin
+         current_line :- copy(textstart(current_line, p));
+         line_pos := current_line.length;
+      end;
+
+   integer procedure pos;
+      pos := current_line.length + 1;
+
+   procedure outimage;
+   begin
+      sw_add(current_line);
+      current_line :- notext;
+      line_pos := 0;
+   end;
+
+   procedure breakoutimage;
+      outimage;
+
+   procedure outline(t); text t;
+   begin
+      outtext(t);
+      outimage;
+   end;
+
+   mono_font := SwFont("monospace", 9, 14, 0, 0);
+   SetBackground("white");
+   SetBorderWidth(1);
+   button_sensitize;
+end;
+
+! A main window for text: the buttons made in it go at the top, the rest
+  shows what is written with outtext, outline and the other printing
+  procedures, and ask_for_ procedures prompt in it;
+MainWindow class SimpleWindow;
+begin
+   ref(ScrollWindow) text_window;
+   ref(PromptWindow) prompt_window;
+
+   text procedure window_kind;
+      window_kind :- "SimpleWindow " & window_name;
+
+   ! Fits the text window below the other subwindows;
+   procedure sw_layout;
+   begin
+      integer top;
+      ref(element) e;
+
+      top := head_height;
+      e :- children.first_element;
+      while e =/= none do begin
+         if e =/= text_window and e =/= prompt_window then
+            top := max(top, e qua XWindow.max_y);
+         e :- children.next_element;
+      end;
+      text_window.PlaceAt(subwindow_spacing, top + subwindow_spacing);
+      text_window.SetSize(width - 2 * subwindow_spacing,
+                          height - top - 2 * subwindow_spacing);
+   end;
+
+   procedure handle_configure;
+      sw_layout;
+
+   ref(XWindow) procedure MakeEmpty;
+   begin
+      text_window.MakeEmpty;
+      MakeEmpty :- this XWindow;
+   end;
+
+   procedure outtext(t); text t;
+   begin
+      sw_layout;
+      text_window.outtext(t);
+   end;
+
+   procedure outchar(c); character c;
+      outtext(char_as_text(c));
+
+   procedure outint(i, w); integer i, w;
+      outtext(int_as_text_fix(i, w));
+
+   procedure outfix(r, n, w); real r; integer n, w;
+      outtext(real_as_text_fix(r, n, w));
+
+   procedure outreal(r, n, w); real r; integer n, w;
+      text_window.outreal(r, n, w);
+
+   procedure setpos(p); integer p;
+      text_window.setpos(p);
+
+   integer procedure pos;
+      pos := text_window.pos;
+
+   procedure outimage;
+   begin
+      sw_layout;
+      text_window.outimage;
+   end;
+
+   procedure breakoutimage;
+      outimage;
+
+   procedure outline(t); text t;
+   begin
+      outtext(t);
+      outimage;
+   end;
+
+   text procedure ask_for_text(prompt); text prompt;
+      ask_for_text :- prompt_window.ask_for_text(prompt);
+   integer procedure ask_for_int(prompt); text prompt;
+      ask_for_int := prompt_window.ask_for_int(prompt);
+   real procedure ask_for_real(prompt); text prompt;
+      ask_for_real := prompt_window.ask_for_real(prompt);
+   character procedure ask_for_char(prompt); text prompt;
+      ask_for_char := prompt_window.ask_for_char(prompt);
+   boolean procedure ask_for_Bool(prompt); text prompt;
+      ask_for_Bool := prompt_window.ask_for_Bool(prompt);
+   text procedure be_om_text(prompt); text prompt;
+      be_om_text :- ask_for_text(prompt);
+   integer procedure be_om_int(prompt); text prompt;
+      be_om_int := ask_for_int(prompt);
+   real procedure be_om_real(prompt); text prompt;
+      be_om_real := ask_for_real(prompt);
+   character procedure be_om_char(prompt); text prompt;
+      be_om_char := ask_for_char(prompt);
+   boolean procedure be_om_Bool(prompt); text prompt;
+      be_om_Bool := ask_for_Bool(prompt);
+
+   SetSize(560, 380);
+   text_window :- new ScrollWindow(this SimpleWindow);
+   text_window.Show;
+   prompt_window :- new PromptWindow(this SimpleWindow);
+   sw_layout;
+   Show;
 end;

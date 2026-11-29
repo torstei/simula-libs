@@ -133,6 +133,7 @@ static int grab_implicit;
 static unsigned buttons_down;
 static wt_win *focus_top;
 static wt_win *last_input_top;
+static wt_win *focus_win;	/* gets the keys of its top-level window */
 
 #define MAX_ALARMS 256
 static struct { long window; Uint64 deadline; } alarms[MAX_ALARMS];
@@ -889,7 +890,14 @@ static void key_event (SDL_KeyboardEvent *ke)
     {
       ch &= 0x1f;
     }
-  target = (pointer_top == t && pointer_win != NULL) ? pointer_win : t;
+  if (focus_win != NULL && viewable (focus_win) && top_of (focus_win) == t)
+    {
+      target = focus_win;
+    }
+  else
+    {
+      target = (pointer_top == t && pointer_win != NULL) ? pointer_win : t;
+    }
   while (target != &root_win && !(target->event_mask & SW_MASK (SW_KEY)))
     {
       target = target->parent;
@@ -2132,6 +2140,10 @@ static void destroy_tree (wt_win *w)
     {
       pointer_top = NULL;
     }
+  if (focus_win == w)
+    {
+      focus_win = NULL;
+    }
   if (last_input_top == w)
     {
       last_input_top = NULL;
@@ -2397,6 +2409,10 @@ void sw_hide (long id)
     {
       pointer_win = w->parent != &root_win ? w->parent : NULL;
     }
+  if (focus_win != NULL && is_ancestor (w, focus_win))
+    {
+      focus_win = NULL;
+    }
 }
 
 void sw_raise (long id)
@@ -2588,6 +2604,20 @@ void sw_cursor (long id, long kind)
       w->cursor = kind;
       update_cursor ();
     }
+}
+
+/* Gives the window the keyboard focus of its top-level window; 0 removes
+   the focus, so keys go to the window under the pointer again.  */
+void sw_focus (long id)
+{
+  wt_win *w = win_of (id);
+
+  focus_win = w != NULL && w != &root_win ? w : NULL;
+}
+
+long sw_focused (void)
+{
+  return focus_win != NULL ? focus_win->id : 0;
 }
 
 /* An alarm event for the window after ms milliseconds, replacing any it
@@ -3018,6 +3048,12 @@ void sw_pump (long block)
       q_head = (q_head + 1) % QUEUE_SIZE;
       q_len--;
       w = win_of (e.window);
+      /* The focus may have moved since the key was queued.  */
+      if (e.kind == SW_KEY && w != NULL && focus_win != NULL
+	  && viewable (focus_win) && top_of (focus_win) == top_of (w))
+	{
+	  w = focus_win;
+	}
       if (w != NULL && w != &root_win && !w->destroyed && w->handler != NULL)
 	{
 	  delivered = 1;
