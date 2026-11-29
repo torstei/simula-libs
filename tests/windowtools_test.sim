@@ -1,0 +1,52 @@
+begin
+   external class windowtools;
+
+   MainWindow class TestWindow;
+   begin
+      procedure ClickInButton(b); ref(Button) b;
+      begin
+         outtext("ClickInButton " & b.heading); outimage;
+      end;
+
+      procedure handle_button_click(button); integer button;
+      begin
+         outtext("click in window, button " & int_as_text(button)); outimage;
+      end;
+
+      procedure handle_alarm;
+      begin
+         outtext("alarm"); outimage;
+      end;
+   end;
+
+   ref(TestWindow) w;
+   ref(Button) one, two, quit;
+   text choice;
+
+   w :- new TestWindow("simwin test");
+   w.SetSize(300, 200).Show;
+   one :- w.MakeButton("One");
+   two :- w.MakeButton("Two");
+   two.SetShortcut('t');
+   quit :- w.MakeButton("Quit");
+   one.PlaceAt(10, 10).SetSize(80, 30);
+   two.PlaceAt(100, 10).SetSize(80, 30);
+   quit.PlaceAt(190, 10).SetSize(80, 30);
+   w.DrawCenterText("simwin");
+
+   outtext("size " & int_as_text(w.width) & "x" & int_as_text(w.height)
+           & ", text width " & (if w.width_of_text("simwin") > 0 then "ok"
+                                else "zero"));
+   outimage;
+
+   w.SetAlarm(1);
+   while choice ne "Quit" do begin
+      choice :- w.ButtonChoice;
+      outtext("ButtonChoice " & choice); outimage;
+   end;
+
+   two.Disallow;
+   outtext("waiting for One"); outimage;
+   one.Wait;
+   outtext("done"); outimage;
+end

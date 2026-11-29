@@ -1,0 +1,10 @@
+wait 200
+click 50 25
+click 140 25
+type t
+click 150 150
+wait 1200
+click 230 25
+click 140 25
+click 50 25
+dump windowtools_test.tmp

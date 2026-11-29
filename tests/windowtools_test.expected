@@ -1,0 +1,14 @@
+size 300x200, text width ok
+ClickInButton One
+ButtonChoice One
+ClickInButton Two
+ButtonChoice Two
+ClickInButton Two
+ButtonChoice Two
+click in window, button 1
+alarm
+ClickInButton Quit
+ButtonChoice Quit
+waiting for One
+ClickInButton One
+done
