@@ -1,0 +1,32 @@
+name: CI
+
+# Builds the libraries with simc, installed from simula-rs' apt repository,
+# and runs their tests; nightly too, so that a simc release breaking them
+# shows.  cim, which needs the fork with cim-callback.h, is not on the
+# runners.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * *"
+
+jobs:
+  simc:
+    runs-on: ubuntu-latest
+    # SDL3 comes with Ubuntu 25.04 and later.
+    container: ubuntu:26.04
+    steps:
+      - name: Install simc, SDL3, cairo and Pango
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl make pkg-config gcc libsdl3-dev libpango1.0-dev
+          install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://torstei.github.io/simula-rs/simula-rs.gpg -o /etc/apt/keyrings/simula-rs.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/simula-rs.gpg] https://torstei.github.io/simula-rs stable main" \
+            > /etc/apt/sources.list.d/simula-rs.list
+          apt-get update
+          apt-get install -y simc
+      - uses: actions/checkout@v4
+      - run: make check SIMC=simc

@@ -1,8 +1,8 @@
 # simula-libs
 
 Libraries for Simula programs, compiled with
-[GNU cim](https://www.gnu.org/software/cim/) and, as it matures, with
-[simc](https://github.com/torstei/simula-rs).
+[simc](https://github.com/torstei/simula-rs) or
+[GNU cim](https://www.gnu.org/software/cim/).
 
 | library | contents | needs |
 |---|---|---|
@@ -20,20 +20,27 @@ implementation: no WindowTools code is used.  Their display core
 ## Building
 
 ```sh
-make            # every library whose dependencies are found
-make check      # build, then run each library's test programs
+make                 # every library whose dependencies are found, with cim
+make check           # build, then run each library's test programs
+make check SIMC=simc # the same with simc
 ```
 
 The modules and C objects go into `build/`.  A program names the libraries
 it uses with `external class settools;` and so on, and is compiled with
-`cim -L<simula-libs>/build`, linking the C objects and system libraries of
-those libraries: `build/util.o` for `utilities`; `build/core.o`,
-`build/util.o` and SDL3, cairo and Pango for `windowtools`.  The `check`
-target in the Makefile shows the commands.
+`simc -I <simula-libs>/build` or `cim -L<simula-libs>/build`, linking the C
+objects and system libraries of those libraries: `build/util.o` for
+`utilities`; `build/core.o`, `build/util.o` and SDL3, cairo and Pango for
+`windowtools`.  The `check` target in the Makefile shows the commands.
 
 `windowtools` is built only where `pkg-config` finds `sdl3` and
 `pangocairo`.  Its tests run against an offscreen display, driven by scripts
-of input events (`SIMWIN_SCRIPT`).
+of input events (`SIMWIN_SCRIPT`).  Its C core calls back into Simula
+through `cim-callback.h`: cim installs it; with simc the Makefile writes
+simc's own into `build/`.
+
+CI builds everything with simc, from simula-rs' apt repository, and runs the
+tests; cim needs the fork with `cim-callback.h`, so it is not on the
+runners.
 
 ## Layout
 
