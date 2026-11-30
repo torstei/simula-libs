@@ -1,12 +1,31 @@
-# Builds the libraries into build/; programs then compile with
-#   cim -L<simula-libs>/build prog.sim
+# Builds the libraries into build/, with cim, or with simc when SIMC names
+# it (make SIMC=simc).  Programs then compile with
+#   cim -L<simula-libs>/build prog.sim       or
+#   simc -I <simula-libs>/build prog.sim
 # linking the C objects and system libraries of the libraries they use (see
 # the check target).
 
 CIM ?= cim
+SIMC ?=
 BUILD = build
+
+ifeq ($(SIMC),)
+# cim: modules get .atr files; C code calling back into Simula uses the
+# cim-callback.h installed with cim.
+IFACE = atr
+COMPILE_MODULE = $(CIM) -c
 CIMLIB = $(dir $(shell command -v $(CIM)))../lib
 RPATH = -Wl,-rpath,$(CIMLIB)
+CALLBACK_CFLAGS =
+compile_test = $(CIM) -L$(abspath $(BUILD)) --ldflags="$(RPATH) $(2) -lm" $(1).sim
+else
+# simc: modules get .simi files; C code calling back into Simula uses the
+# cim-callback.h simc writes.
+IFACE = simi
+COMPILE_MODULE = $(SIMC) -c
+CALLBACK_CFLAGS = -I$(abspath $(BUILD))/include
+compile_test = $(SIMC) -I $(abspath $(BUILD)) $(1).sim $(2) -o $(1)
+endif
 
 # windowtools needs SDL3, cairo and Pango, and is built only where
 # pkg-config finds them.
@@ -20,12 +39,12 @@ vpath %.sim $(LIBRARIES)
 vpath %.c $(LIBRARIES)
 
 # Per library: what it is built from, and what a program using it links.
-settools_ATR = $(BUILD)/settools.atr
+settools_ATR = $(BUILD)/settools.$(IFACE)
 settools_LINK =
-utilities_ATR = $(BUILD)/utilities.atr
+utilities_ATR = $(BUILD)/utilities.$(IFACE)
 utilities_OBJ = $(BUILD)/util.o
 utilities_LINK = $(abspath $(BUILD)/util.o)
-windowtools_ATR = $(BUILD)/windowtools.atr
+windowtools_ATR = $(BUILD)/windowtools.$(IFACE)
 windowtools_OBJ = $(BUILD)/core.o
 windowtools_LINK = $(abspath $(BUILD)/core.o $(BUILD)/util.o) $(WINDOW_LIBS)
 
@@ -35,16 +54,21 @@ windowtools_TESTS = windowtools_test items_test
 
 all: $(foreach l,$(LIBRARIES),$($(l)_ATR) $($(l)_OBJ))
 
-$(BUILD)/windowtools.atr: $(BUILD)/settools.atr $(BUILD)/utilities.atr
+$(BUILD)/windowtools.$(IFACE): $(BUILD)/settools.$(IFACE) $(BUILD)/utilities.$(IFACE)
 
-$(BUILD)/core.o: CFLAGS_EXTRA = $(WINDOW_CFLAGS)
+$(BUILD)/core.o: CFLAGS_EXTRA = $(CALLBACK_CFLAGS) $(WINDOW_CFLAGS)
+ifneq ($(SIMC),)
+$(BUILD)/core.o: $(BUILD)/include/cim-callback.h
+$(BUILD)/include/cim-callback.h: | $(BUILD)
+	$(SIMC) --write-headers $(BUILD)/include
+endif
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) -O2 -Wall -c $< -o $@ $(CFLAGS_EXTRA)
 
-$(BUILD)/%.atr: %.sim | $(BUILD)
+$(BUILD)/%.$(IFACE): %.sim | $(BUILD)
 	cp $< $(BUILD)/
-	cd $(BUILD) && $(CIM) -c $(notdir $<)
+	cd $(BUILD) && $(COMPILE_MODULE) $(notdir $<)
 
 $(BUILD):
 	mkdir -p $@
@@ -60,7 +84,7 @@ check: all
 	  esac; \
 	  for t in $$tests; do \
 	    ( cd $$l/tests && \
-	      $(CIM) -L$(abspath $(BUILD)) --ldflags="$(RPATH) $$link -lm" $$t.sim > $$t.log 2>&1 || { cat $$t.log; exit 1; }; \
+	      $(call compile_test,$$t,$$link) > $$t.log 2>&1 || { cat $$t.log; exit 1; }; \
 	      if [ -f $$t.input ]; then ./$$t a1 "" a3 < $$t.input > $$t.out; \
 	      elif [ -f $$t.script ]; then SDL_VIDEO_DRIVER=offscreen SIMWIN_SCRIPT=$$t.script timeout 60 ./$$t > $$t.out; \
 	      else ./$$t a1 "" a3 > $$t.out; fi && \
